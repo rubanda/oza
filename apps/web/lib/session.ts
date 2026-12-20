@@ -9,6 +9,10 @@ export async function getSession() {
   })
 }
 
+export function postAuthPath(user: { carWashId?: string | null }) {
+  return user.carWashId ? "/dashboard/new" : "/onboarding"
+}
+
 export async function requireSession() {
   const session = await getSession()
   if (!session?.user) {

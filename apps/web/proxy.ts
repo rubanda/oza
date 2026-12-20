@@ -7,22 +7,20 @@ const SESSION_COOKIES = [
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
-  const hasSession = SESSION_COOKIES.some((name) => request.cookies.get(name))
+  const hasSessionCookie = SESSION_COOKIES.some((name) =>
+    request.cookies.get(name)
+  )
 
   if (
     pathname.startsWith("/dashboard") ||
     pathname.startsWith("/onboarding") ||
     pathname.startsWith("/admin")
   ) {
-    if (!hasSession) {
+    if (!hasSessionCookie) {
       const loginUrl = new URL("/login", request.url)
       loginUrl.searchParams.set("from", pathname)
       return NextResponse.redirect(loginUrl)
     }
-  }
-
-  if ((pathname === "/login" || pathname === "/signup") && hasSession) {
-    return NextResponse.redirect(new URL("/dashboard/new", request.url))
   }
 
   return NextResponse.next()
@@ -34,7 +32,5 @@ export const config = {
     "/onboarding",
     "/admin",
     "/admin/:path*",
-    "/login",
-    "/signup",
   ],
 }

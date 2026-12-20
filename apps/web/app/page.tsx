@@ -1,10 +1,9 @@
 import { redirect } from "next/navigation"
 
-import { getSession } from "@/lib/session"
+import { getSession, postAuthPath } from "@/lib/session"
 
 export default async function Page() {
   const session = await getSession()
   if (!session?.user) redirect("/login")
-  if (!session.user.carWashId) redirect("/onboarding")
-  redirect("/dashboard/new")
+  redirect(postAuthPath(session.user))
 }
