@@ -422,6 +422,11 @@ export async function getDailyReport(
     (sum, expense) => sum + expense.amount,
     0
   )
+  const gross = jobs.reduce((sum, job) => sum + job.chargedAmount, 0)
+  const workerEarnings = assignments.reduce(
+    (sum, assignment) => sum + assignment.shareAmount,
+    0
+  )
 
   const ownerTake = jobs.reduce((sum, job) => {
     const shares = assignments
@@ -474,6 +479,8 @@ export async function getDailyReport(
       mobileMoney,
       pendingRemittances,
       expenses: expenseTotal,
+      gross,
+      workerEarnings,
       netOwnerProfit: ownerTake - expenseTotal,
     },
     categories: [...categoryMap.values()].sort((a, b) => b.cars - a.cars),

@@ -126,6 +126,16 @@ export function formatKigaliDate(date: Date | string) {
   }).format(value)
 }
 
+export function formatKigaliWeekdayDate(date: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: KIGALI,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(`${date}T12:00:00+02:00`))
+}
+
 export function formatKigaliPeriod(from: string, to: string) {
   const startLabel = formatKigaliDate(`${from}T12:00:00+02:00`)
   if (from === to) return startLabel

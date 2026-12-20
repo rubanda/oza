@@ -8,7 +8,7 @@ import { Button } from "@workspace/ui/components/button"
 
 import { OzaLogo } from "@/components/oza-logo"
 import { Rule, SectionLabel } from "@/components/site-format"
-import { Card, Input, Label } from "@/components/ui/field"
+import { Card, Input, Label, PasswordInput } from "@/components/ui/field"
 import { authClient } from "@/lib/auth-client"
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
@@ -99,10 +99,9 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="password">Password</Label>
-          <Input
+          <PasswordInput
             id="password"
             name="password"
-            type="password"
             required
             minLength={8}
             autoComplete={mode === "login" ? "current-password" : "new-password"}

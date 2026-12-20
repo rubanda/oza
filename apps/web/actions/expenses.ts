@@ -61,3 +61,27 @@ export async function createExpense(input: unknown) {
   revalidatePath("/dashboard/workers")
   return ok(undefined)
 }
+
+export async function deleteExpense(input: unknown) {
+  const { carWashId } = await requireCarWashSession()
+  const parsed = z.object({ expenseId: z.string().min(1) }).safeParse(input)
+  if (!parsed.success) return fail("Could not delete this expense.")
+
+  const [expense] = await db
+    .select()
+    .from(expenses)
+    .where(
+      and(eq(expenses.id, parsed.data.expenseId), eq(expenses.carWashId, carWashId))
+    )
+    .limit(1)
+
+  if (!expense) return fail("Expense not found.")
+
+  await db
+    .delete(expenses)
+    .where(and(eq(expenses.id, expense.id), eq(expenses.carWashId, carWashId)))
+
+  revalidatePath("/dashboard/report")
+  revalidatePath("/dashboard/workers")
+  return ok(undefined)
+}
