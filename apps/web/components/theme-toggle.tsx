@@ -7,7 +7,7 @@ import { useEffect, useState } from "react"
 
 import { cn } from "@workspace/ui/lib/utils"
 
-const LIGHT_THEME_COLOR = "#f7f7f7"
+const LIGHT_THEME_COLOR = "#f4f5f6"
 const DARK_THEME_COLOR = "#111111"
 
 export function ThemeToggle({ className }: { className?: string }) {
@@ -24,7 +24,7 @@ export function ThemeToggle({ className }: { className?: string }) {
     <button
       type="button"
       className={cn(
-        "inline-flex size-12 items-center justify-center rounded-full text-foreground hover:bg-muted",
+        "inline-flex size-12 items-center justify-center bg-secondary text-foreground hover:bg-muted",
         className
       )}
       aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
@@ -60,10 +60,10 @@ export function ThemePreference() {
             type="button"
             onClick={() => setTheme(option.value)}
             className={cn(
-              "flex min-h-12 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium",
+              "flex min-h-12 items-center justify-center gap-2 px-3 text-sm font-medium",
               active
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-card text-foreground hover:bg-muted"
+                ? "bg-primary text-primary-foreground"
+                : "bg-secondary text-foreground hover:bg-muted"
             )}
           >
             <Icon className="size-4" />

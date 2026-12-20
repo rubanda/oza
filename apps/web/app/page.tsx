@@ -78,7 +78,7 @@ const faqs = [
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <p className="flex items-center gap-2 text-sm text-black/70">
-      <span className="size-3.5 bg-[#019eda]" aria-hidden="true" />
+      <span className="size-3.5 bg-black" aria-hidden="true" />
       {children}
     </p>
   )
@@ -87,7 +87,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 function Rule() {
   return (
     <div className="relative mt-4 h-px bg-black/10">
-      <span className="absolute top-0 left-0 h-px w-3 bg-[#019eda]" />
+      <span className="absolute top-0 left-0 h-px w-3 bg-black" />
     </div>
   )
 }
@@ -122,12 +122,12 @@ function SquareLink({
 
 export default function MarketingPage() {
   return (
-    <div className="marketing-site min-h-svh bg-[#f4f5f6] font-[family-name:var(--font-marketing)] text-black">
+    <div className="marketing-site min-h-svh bg-[#f4f5f6] font-sans text-black">
       <MarketingHeader />
 
       <main className="pt-16">
         <section className="mx-auto max-w-7xl px-4 pt-16 sm:px-6 sm:pt-20">
-          <p className="text-sm text-[#019eda]">Built for the wash floor</p>
+          <p className="text-sm text-black/70">Built for the wash floor</p>
           <h1 className="mt-3 max-w-3xl text-[2rem] leading-10 font-medium tracking-tight sm:text-5xl sm:leading-[1.1]">
             Run the car wash
             <br />
@@ -156,7 +156,7 @@ export default function MarketingPage() {
               href="#pricing"
               className="inline-flex min-h-10 items-center gap-2 border border-[#e0e1e2] bg-white px-3 text-sm"
             >
-              <span className="bg-[#019eda] px-1.5 py-0.5 text-[11px] font-medium text-white">
+              <span className="bg-black px-1.5 py-0.5 text-[11px] font-medium text-white">
                 PLAN
               </span>
               <span>{formatRwf(MONTHLY_PRICE_RWF)} / month</span>

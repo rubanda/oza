@@ -1,17 +1,26 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useId, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { createWashJob, searchVehiclesByPlate } from "@/actions/wash-jobs"
-import { Badge, Card, Input, Label } from "@/components/ui/field"
+import { PageHeader } from "@/components/site-format"
+import { Input, Label } from "@/components/ui/field"
 import { SETTLEMENT_LABELS } from "@/lib/constants"
 import { formatRwf } from "@/lib/money"
 import { formatPlate, normalizePlate } from "@/lib/plate"
 import { calculateWorkerShares } from "@/lib/shares"
+
+const choiceClass = (selected: boolean) =>
+  cn(
+    "min-h-12 px-3 text-sm font-medium",
+    selected
+      ? "bg-primary text-primary-foreground"
+      : "bg-secondary text-foreground hover:bg-muted"
+  )
 
 type Category = {
   id: string
@@ -63,6 +72,9 @@ export function NewWashForm({
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const [workersOpen, setWorkersOpen] = useState(false)
+  const [workerQuery, setWorkerQuery] = useState("")
+  const workersListId = useId()
 
   const category = categories.find((item) => item.id === categoryId) ?? categories[0]
 
@@ -88,6 +100,13 @@ export function NewWashForm({
   const selectedWorkers = workers.filter((worker) =>
     selectedWorkerIds.includes(worker.id)
   )
+  const visibleWorkers = workers.filter((worker) =>
+    worker.name.toLowerCase().includes(workerQuery.trim().toLowerCase())
+  )
+  const selectedWorkerSummary =
+    selectedWorkers.length === 0
+      ? "Select workers"
+      : selectedWorkers.map((worker) => worker.name).join(", ")
 
   const autoShares = useMemo(() => {
     if (!category) return []
@@ -110,6 +129,15 @@ export function NewWashForm({
     setCategoryId(next.id)
     setChargedAmount(next.basePrice)
     setOwnerExpectedCut(next.ownerCutAmount)
+    setShareOverrides({})
+  }
+
+  function toggleWorker(workerId: string) {
+    setSelectedWorkerIds((current) =>
+      current.includes(workerId)
+        ? current.filter((id) => id !== workerId)
+        : [...current, workerId]
+    )
     setShareOverrides({})
   }
 
@@ -155,34 +183,33 @@ export function NewWashForm({
     setSelectedWorkerIds([])
     setShareOverrides({})
     setPaymentStatus("UNPAID")
+    setWorkersOpen(false)
+    setWorkerQuery("")
     window.scrollTo({ top: 0, behavior: "smooth" })
     router.refresh()
   }
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-4 pb-24">
-      <div>
-        <h1 className="font-heading text-2xl font-semibold">New wash</h1>
-        <p className="text-sm text-muted-foreground">
-          Log a car in a few taps. Returning plates fill themselves in.
-        </p>
-      </div>
+    <div className="mx-auto flex max-w-2xl flex-col gap-6 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] md:pb-24">
+      <PageHeader
+        label="Washes"
+        title="New wash"
+        description="Log a car in a few taps. Returning plates fill themselves in."
+      />
 
       {error ? (
-        <Card>
-          <p className="text-sm font-medium">{error}</p>
-        </Card>
+        <p className="bg-card px-3 py-3 text-sm font-medium dark:bg-secondary">{error}</p>
       ) : null}
       {success ? (
-        <Card className="border-primary">
-          <p className="font-medium text-primary">{success}</p>
+        <div className="bg-card px-3 py-3 dark:bg-secondary">
+          <p className="font-medium">{success}</p>
           <p className="mt-1 text-sm text-muted-foreground">
             Open Queue to mark it done and record payment.
           </p>
-        </Card>
+        </div>
       ) : null}
 
-      <Card className="relative">
+      <div className="relative grid gap-2">
         <Label htmlFor="plate">Plate number</Label>
         <Input
           id="plate"
@@ -194,15 +221,18 @@ export function NewWashForm({
           placeholder="RAA 123 A"
           autoCapitalize="characters"
           autoComplete="off"
-          className="mt-2 text-lg tracking-wide"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="search"
+          className="text-lg tracking-wide"
         />
         {visitCount !== null ? (
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Returning car · {visitCount} previous visit{visitCount === 1 ? "" : "s"}
           </p>
         ) : null}
         {hits.length > 0 ? (
-          <div className="absolute inset-x-4 top-[5.5rem] z-10 overflow-hidden rounded-xl border border-border bg-card">
+          <div className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden bg-card dark:bg-secondary">
             {hits.map((hit) => (
               <button
                 key={hit.id}
@@ -218,53 +248,57 @@ export function NewWashForm({
             ))}
           </div>
         ) : null}
-      </Card>
-
-      <div className="grid gap-3">
-        {categories.map((item) => {
-          const selected = item.id === categoryId
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => applyCategory(item)}
-              className={cn(
-                "min-h-12 rounded-2xl border px-4 py-3 text-left",
-                selected
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-card"
-              )}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <span className="font-medium">{item.name}</span>
-                <span>{formatRwf(item.basePrice)}</span>
-              </div>
-              <p
-                className={cn(
-                  "mt-1 text-sm",
-                  selected ? "text-primary-foreground/80" : "text-muted-foreground"
-                )}
-              >
-                Owner cut {formatRwf(item.ownerCutAmount)}
-              </p>
-            </button>
-          )
-        })}
       </div>
 
-      <Card className="grid gap-3">
+      <div className="grid gap-2">
+        <div
+          role="radiogroup"
+          aria-label="Vehicle category"
+          className="flex flex-wrap gap-2"
+        >
+          {categories.map((item) => {
+            const selected = item.id === categoryId
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => applyCategory(item)}
+                className={cn(
+                  "inline-flex items-center gap-2",
+                  choiceClass(selected)
+                )}
+              >
+                <span>{item.name}</span>
+                <span
+                  className={
+                    selected
+                      ? "text-primary-foreground/80"
+                      : "text-muted-foreground"
+                  }
+                >
+                  {formatRwf(item.basePrice)}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+        {category ? (
+          <p className="text-sm text-muted-foreground">
+            Owner cut {formatRwf(category.ownerCutAmount)}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="grid gap-3">
         <div className="grid grid-cols-2 gap-2">
           {(["OWNER_CUT", "PAY_AT_COUNTER"] as const).map((mode) => (
             <button
               key={mode}
               type="button"
               onClick={() => setSettlementMode(mode)}
-              className={cn(
-                "min-h-12 rounded-xl border px-3 text-sm font-medium",
-                settlementMode === mode
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-card"
-              )}
+              className={choiceClass(settlementMode === mode)}
             >
               {SETTLEMENT_LABELS[mode]}
             </button>
@@ -276,6 +310,7 @@ export function NewWashForm({
             <Input
               id="charged"
               type="number"
+              inputMode="numeric"
               min={0}
               value={chargedAmount}
               onChange={(event) => setChargedAmount(Number(event.target.value))}
@@ -286,6 +321,7 @@ export function NewWashForm({
             <Input
               id="ownerCut"
               type="number"
+              inputMode="numeric"
               min={0}
               value={ownerExpectedCut}
               onChange={(event) =>
@@ -294,37 +330,100 @@ export function NewWashForm({
             />
           </div>
         </div>
-      </Card>
+      </div>
 
-      <Card>
+      <div>
         <p className="font-medium">Workers</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {workers.map((worker) => {
-            const selected = selectedWorkerIds.includes(worker.id)
-            return (
-              <button
-                key={worker.id}
-                type="button"
-                onClick={() => {
-                  setSelectedWorkerIds((current) =>
-                    selected
-                      ? current.filter((id) => id !== worker.id)
-                      : [...current, worker.id]
-                  )
-                  setShareOverrides({})
-                }}
-                className={cn(
-                  "min-h-12 rounded-full border px-4 text-sm font-medium",
-                  selected
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-card"
-                )}
+        {workers.length === 0 ? (
+          <p className="mt-3 text-sm text-muted-foreground">
+            Add a worker before logging washes.
+          </p>
+        ) : (
+          <>
+            <button
+              type="button"
+              aria-expanded={workersOpen}
+              aria-controls={workersListId}
+              onClick={() => setWorkersOpen((open) => !open)}
+              className="mt-3 flex min-h-12 w-full items-center justify-between bg-card px-3 text-left dark:bg-secondary"
+            >
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium">
+                  {selectedWorkerSummary}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {selectedWorkers.length === 0
+                    ? `${workers.length} available`
+                    : `${selectedWorkers.length} selected`}
+                </span>
+              </span>
+              <span aria-hidden="true" className="ml-3 text-lg leading-none">
+                {workersOpen ? "▴" : "▾"}
+              </span>
+            </button>
+            {workersOpen ? (
+              <div
+                id={workersListId}
+                className="workers-fold mt-1 overflow-hidden bg-card dark:bg-secondary"
               >
-                {worker.name}
-              </button>
-            )
-          })}
-        </div>
+                {workers.length > 6 ? (
+                  <div className="p-2">
+                    <Input
+                      value={workerQuery}
+                      onChange={(event) => setWorkerQuery(event.target.value)}
+                      placeholder="Find a worker"
+                      autoComplete="off"
+                      enterKeyHint="search"
+                      className="border-transparent bg-background"
+                    />
+                  </div>
+                ) : null}
+                <div
+                  role="listbox"
+                  aria-label="Workers"
+                  aria-multiselectable="true"
+                  className="max-h-64 overflow-y-auto overscroll-contain"
+                >
+                  {visibleWorkers.length === 0 ? (
+                    <p className="px-3 py-3 text-sm text-muted-foreground">
+                      No workers match that name.
+                    </p>
+                  ) : (
+                    visibleWorkers.map((worker) => {
+                      const selected = selectedWorkerIds.includes(worker.id)
+                      return (
+                        <button
+                          key={worker.id}
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          onClick={() => toggleWorker(worker.id)}
+                          className={cn(
+                            "flex min-h-12 w-full items-center justify-between px-3 text-left text-sm hover:bg-muted",
+                            selected
+                              ? "bg-primary text-primary-foreground hover:bg-primary"
+                              : "bg-card text-foreground dark:bg-secondary"
+                          )}
+                        >
+                          <span className="font-medium">{worker.name}</span>
+                          <span
+                            className={
+                              selected
+                                ? "text-primary-foreground/80"
+                                : "text-muted-foreground"
+                            }
+                          >
+                            {selected ? "Selected" : "Add"}
+                          </span>
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+            ) : null}
+          </>
+        )}
         {selectedWorkers.length > 0 ? (
           <div className="mt-4 grid gap-3">
             {selectedWorkers.map((worker) => {
@@ -339,6 +438,7 @@ export function NewWashForm({
                   <Input
                     id={`share-${worker.id}`}
                     type="number"
+                    inputMode="numeric"
                     min={0}
                     value={shareOverrides[worker.id] ?? auto}
                     onChange={(event) =>
@@ -352,14 +452,14 @@ export function NewWashForm({
               )
             })}
           </div>
-        ) : (
+        ) : workers.length > 0 ? (
           <p className="mt-3 text-sm text-muted-foreground">
             Select at least one worker.
           </p>
-        )}
-      </Card>
+        ) : null}
+      </div>
 
-      <Card>
+      <div>
         <p className="font-medium">Upfront payment</p>
         <div className="mt-3 grid grid-cols-2 gap-2">
           {(
@@ -374,20 +474,15 @@ export function NewWashForm({
               key={value}
               type="button"
               onClick={() => setPaymentStatus(value)}
-              className={cn(
-                "min-h-12 rounded-xl border px-3 text-sm font-medium",
-                paymentStatus === value
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-card"
-              )}
+              className={choiceClass(paymentStatus === value)}
             >
               {label}
             </button>
           ))}
         </div>
-      </Card>
+      </div>
 
-      <div className="fixed inset-x-0 bottom-16 z-30 border-t border-border bg-background p-3 md:static md:border-0 md:bg-transparent md:p-0">
+      <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] z-30 border-t border-border bg-background p-3 md:static md:border-0 md:bg-transparent md:p-0">
         <Button
           type="button"
           className="min-h-12 w-full text-base"
@@ -395,6 +490,9 @@ export function NewWashForm({
           onClick={onSubmit}
         >
           {pending ? "Starting..." : "Start Wash"}
+          <span aria-hidden="true" className="ml-1">
+            ›
+          </span>
         </Button>
       </div>
     </div>

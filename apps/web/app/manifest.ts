@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Mobile-first car wash management for Rwanda",
     start_url: "/dashboard/new",
     display: "standalone",
-    background_color: "#000000",
-    theme_color: "#000000",
+    background_color: "#f4f5f6",
+    theme_color: "#f4f5f6",
     icons: [
       {
         src: "/icon-192.png",

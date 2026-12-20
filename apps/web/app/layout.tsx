@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next"
-import { DM_Sans, Geist, Geist_Mono, Outfit } from "next/font/google"
+import { Geist, Geist_Mono } from "next/font/google"
 
 import "@workspace/ui/globals.css"
 import { cn } from "@workspace/ui/lib/utils"
@@ -8,9 +8,10 @@ import { RegisterServiceWorker } from "@/components/register-sw"
 import { ThemeProvider } from "@/components/theme-provider"
 import { ThemeColorSync } from "@/components/theme-toggle"
 
-const outfitHeading = Outfit({ subsets: ["latin"], variable: "--font-heading" })
-const geistSans = Geist({ subsets: ["latin"], variable: "--font-marketing" })
-const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-sans" })
+const geistSans = Geist({
+  subsets: ["latin"],
+  variable: "--font-sans",
+})
 const fontMono = Geist_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
@@ -27,7 +28,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: "Oza",
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
   },
   openGraph: {
     title: "Oza",
@@ -39,11 +40,14 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f7f7f7" },
+    { media: "(prefers-color-scheme: light)", color: "#f4f5f6" },
     { media: "(prefers-color-scheme: dark)", color: "#111111" },
   ],
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
+  colorScheme: "light dark",
 }
 
 export default function RootLayout({
@@ -59,12 +63,10 @@ export default function RootLayout({
         "antialiased",
         fontMono.variable,
         "font-sans",
-        dmSans.variable,
-        outfitHeading.variable,
         geistSans.variable
       )}
     >
-      <body className="min-h-svh bg-background text-foreground">
+      <body className="min-h-svh bg-background font-sans text-foreground">
         <ThemeProvider>
           <ThemeColorSync />
           <RegisterServiceWorker />

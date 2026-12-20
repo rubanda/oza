@@ -14,11 +14,15 @@ export function Label({
   )
 }
 
+export const fieldSurface =
+  "border-transparent bg-card dark:bg-secondary"
+
 export function Input({ className, ...props }: React.ComponentProps<"input">) {
   return (
     <input
       className={cn(
-        "min-h-12 w-full rounded-xl border border-border bg-card px-3 text-base text-foreground outline-none transition focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/20 disabled:opacity-50",
+        "min-h-12 w-full rounded-none border px-3 text-base text-foreground outline-none transition focus-visible:border-foreground focus-visible:ring-3 focus-visible:ring-foreground/15 disabled:opacity-50",
+        fieldSurface,
         className
       )}
       {...props}
@@ -33,7 +37,8 @@ export function Textarea({
   return (
     <textarea
       className={cn(
-        "min-h-24 w-full rounded-xl border border-border bg-card px-3 py-3 text-base text-foreground outline-none transition focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/20",
+        "min-h-24 w-full rounded-none border px-3 py-3 text-base text-foreground outline-none transition focus-visible:border-foreground focus-visible:ring-3 focus-visible:ring-foreground/15",
+        fieldSurface,
         className
       )}
       {...props}
@@ -48,7 +53,8 @@ export function Select({
   return (
     <select
       className={cn(
-        "min-h-12 w-full rounded-xl border border-border bg-card px-3 text-base text-foreground outline-none transition focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/20",
+        "min-h-12 w-full rounded-none border px-3 text-base text-foreground outline-none transition focus-visible:border-foreground focus-visible:ring-3 focus-visible:ring-foreground/15",
+        fieldSurface,
         className
       )}
       {...props}
@@ -60,7 +66,7 @@ export function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "rounded-2xl border border-border bg-card p-4 shadow-none",
+        "rounded-none bg-card p-4 shadow-none dark:bg-secondary",
         className
       )}
       {...props}
@@ -76,10 +82,10 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex min-h-7 items-center rounded-full px-2.5 text-xs font-medium",
+        "inline-flex min-h-7 items-center rounded-none px-2.5 text-xs font-medium",
         tone === "accent" && "bg-primary text-primary-foreground",
         tone === "strong" && "bg-foreground text-background",
-        tone === "muted" && "bg-muted text-muted-foreground",
+        tone === "muted" && "bg-secondary text-secondary-foreground",
         className
       )}
       {...props}

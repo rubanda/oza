@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation"
 import { Button } from "@workspace/ui/components/button"
 
 import { OzaLogo } from "@/components/oza-logo"
+import { Rule, SectionLabel } from "@/components/site-format"
 import { Card, Input, Label } from "@/components/ui/field"
 import { authClient } from "@/lib/auth-client"
 
@@ -42,19 +43,23 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   return (
     <Card className="w-full max-w-md p-6">
       <Link href="/" aria-label="Oza home" className="inline-flex">
-        <OzaLogo priority className="h-9" />
+        <OzaLogo priority className="h-8" />
       </Link>
-      <h1 className="mt-4 text-xl font-medium">
-        {mode === "login" ? "Sign in" : "Create your car wash account"}
-      </h1>
-      <p className="mt-1 text-sm text-muted-foreground">
+      <div className="mt-6">
+        <SectionLabel>{mode === "login" ? "Account" : "Get started"}</SectionLabel>
+        <h1 className="mt-3 text-2xl font-medium tracking-tight">
+          {mode === "login" ? "Sign in" : "Create your car wash account"}
+        </h1>
+        <Rule />
+      </div>
+      <p className="mt-4 text-sm leading-6 text-muted-foreground">
         {mode === "login"
           ? "Log washes, track the queue, and close the day."
           : "Start with an owner account. You can add workers next."}
       </p>
 
       {mode === "login" ? (
-        <div className="mt-4 rounded-xl border border-border bg-muted px-3 py-3 text-sm">
+        <div className="mt-4 border border-border bg-secondary px-3 py-3 text-sm">
           <p className="font-medium">Pilot owner login</p>
           <p className="mt-1 text-muted-foreground">
             Email: owner@oza.rw
@@ -68,7 +73,13 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         {mode === "signup" ? (
           <div className="flex flex-col gap-2">
             <Label htmlFor="name">Your name</Label>
-            <Input id="name" name="name" required autoComplete="name" />
+            <Input
+              id="name"
+              name="name"
+              required
+              autoComplete="name"
+              enterKeyHint="next"
+            />
           </div>
         ) : null}
         <div className="flex flex-col gap-2">
@@ -79,6 +90,10 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             type="email"
             required
             autoComplete="email"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="next"
             defaultValue={mode === "login" ? "owner@oza.rw" : undefined}
           />
         </div>
@@ -91,6 +106,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             required
             minLength={8}
             autoComplete={mode === "login" ? "current-password" : "new-password"}
+            enterKeyHint="go"
             defaultValue={mode === "login" ? "OzaPilot2026!" : undefined}
           />
         </div>
@@ -105,6 +121,9 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             : mode === "login"
               ? "Sign in"
               : "Create account"}
+          <span aria-hidden="true" className="ml-1">
+            ›
+          </span>
         </Button>
       </form>
 
@@ -112,14 +131,14 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         {mode === "login" ? (
           <>
             New here?{" "}
-            <Link href="/signup" className="font-medium text-primary">
+            <Link href="/signup" className="font-medium text-foreground underline-offset-4 hover:underline">
               Create an account
             </Link>
           </>
         ) : (
           <>
             Already have an account?{" "}
-            <Link href="/login" className="font-medium text-primary">
+            <Link href="/login" className="font-medium text-foreground underline-offset-4 hover:underline">
               Sign in
             </Link>
           </>

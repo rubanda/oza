@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation"
 import { Button } from "@workspace/ui/components/button"
 
 import { settleWorker } from "@/actions/workers"
-import { Badge, Card } from "@/components/ui/field"
+import { PageHeader } from "@/components/site-format"
+import { Badge } from "@/components/ui/field"
 import { formatRwf } from "@/lib/money"
 
 type WorkerRow = {
@@ -23,19 +24,24 @@ export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
   const [message, setMessage] = useState<string | null>(null)
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4">
-      <div>
-        <h1 className="font-heading text-2xl font-semibold">Workers</h1>
-        <p className="text-sm text-muted-foreground">
-          Today&apos;s cars, earnings, remittances, and advances.
-        </p>
-      </div>
+    <div className="mx-auto flex max-w-3xl flex-col gap-6">
+      <PageHeader
+        label="Crew"
+        title="Workers"
+        description="Today's cars, earnings, remittances, and advances."
+      />
       {message ? <p className="text-sm">{message}</p> : null}
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No workers yet.</p>
+      ) : null}
       {rows.map((row) => {
         const collect = row.net < 0
         const amount = Math.abs(row.net)
         return (
-          <Card key={row.worker.id} className="grid gap-3">
+          <div
+            key={row.worker.id}
+            className="grid gap-3 bg-card p-4"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-lg font-medium">{row.worker.name}</p>
@@ -81,7 +87,7 @@ export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
             >
               Settle worker
             </Button>
-          </Card>
+          </div>
         )
       })}
     </div>

@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation"
 import { Button } from "@workspace/ui/components/button"
 
 import { createExpense } from "@/actions/expenses"
-import { Badge, Card, Input, Label, Select } from "@/components/ui/field"
+import { PageHeader } from "@/components/site-format"
+import { Badge, Input, Label, Select } from "@/components/ui/field"
 import { EXPENSE_LABELS, EXPENSE_TYPES } from "@/lib/constants"
 import { formatKigaliDate } from "@/lib/dates"
 import { formatRwf } from "@/lib/money"
@@ -62,25 +63,24 @@ export function ReportBoard({ data }: { data: ReportData }) {
   }, [data])
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold">Daily report</h1>
-          <p className="text-sm text-muted-foreground">
-            Close the shift and share a clean summary.
-          </p>
-        </div>
-        <form className="flex gap-2">
-          <Input
-            type="date"
-            name="date"
-            defaultValue={data.date}
-            onChange={(event) => {
-              router.push(`/dashboard/report?date=${event.target.value}`)
-            }}
-          />
-        </form>
-      </div>
+    <div className="mx-auto flex max-w-3xl flex-col gap-6">
+      <PageHeader
+        label="Close"
+        title="Daily report"
+        description="Close the shift and share a clean summary."
+        action={
+          <form className="flex gap-2">
+            <Input
+              type="date"
+              name="date"
+              defaultValue={data.date}
+              onChange={(event) => {
+                router.push(`/dashboard/report?date=${event.target.value}`)
+              }}
+            />
+          </form>
+        }
+      />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         <Kpi label="Total cars" value={String(data.totals.cars)} />
@@ -95,43 +95,37 @@ export function ReportBoard({ data }: { data: ReportData }) {
           <Kpi
             label="Net owner profit"
             value={formatRwf(data.totals.netOwnerProfit)}
-            accent
           />
         ) : null}
       </div>
 
-      <Card>
+      <div>
         <h2 className="font-medium">Category breakdown</h2>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-muted-foreground">
-              <tr>
-                <th className="py-2 font-medium">Category</th>
-                <th className="py-2 font-medium">Cars</th>
-                <th className="py-2 font-medium">Charged</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.categories.map((category) => (
-                <tr key={category.name} className="border-t border-border">
-                  <td className="py-2">{category.name}</td>
-                  <td className="py-2">{category.cars}</td>
-                  <td className="py-2">{formatRwf(category.charged)}</td>
-                </tr>
-              ))}
-              {data.categories.length === 0 ? (
-                <tr>
-                  <td className="py-3 text-muted-foreground" colSpan={3}>
-                    No washes on this date.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
+        <div className="mt-3 flex flex-col gap-px bg-background">
+          <div className="grid grid-cols-3 bg-card px-3 py-2 text-sm text-muted-foreground">
+            <span>Category</span>
+            <span>Cars</span>
+            <span>Charged</span>
+          </div>
+          {data.categories.map((category) => (
+            <div
+              key={category.name}
+              className="grid grid-cols-3 bg-card px-3 py-3 text-sm"
+            >
+              <span>{category.name}</span>
+              <span>{category.cars}</span>
+              <span>{formatRwf(category.charged)}</span>
+            </div>
+          ))}
+          {data.categories.length === 0 ? (
+            <p className="bg-card px-3 py-3 text-sm text-muted-foreground">
+              No washes on this date.
+            </p>
+          ) : null}
         </div>
-      </Card>
+      </div>
 
-      <Card>
+      <div>
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-medium">Expenses and advances</h2>
           <Button
@@ -173,7 +167,14 @@ export function ReportBoard({ data }: { data: ReportData }) {
             </div>
             <div className="grid gap-2">
               <Label htmlFor="amount">Amount (RWF)</Label>
-              <Input id="amount" name="amount" type="number" min={1} required />
+              <Input
+                id="amount"
+                name="amount"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                required
+              />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="workerId">Worker (for advances)</Label>
@@ -196,11 +197,11 @@ export function ReportBoard({ data }: { data: ReportData }) {
           </form>
         ) : null}
         {message ? <p className="mt-3 text-sm">{message}</p> : null}
-        <div className="mt-4 flex flex-col gap-2">
+        <div className="mt-3 flex flex-col gap-px bg-background">
           {data.expenses.map((expense) => (
             <div
               key={expense.id}
-              className="flex items-center justify-between border-t border-border py-2 text-sm"
+              className="flex items-center justify-between bg-card px-3 py-3 text-sm"
             >
               <div>
                 <p className="font-medium">{EXPENSE_LABELS[expense.type]}</p>
@@ -210,7 +211,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
             </div>
           ))}
         </div>
-      </Card>
+      </div>
 
       <Button
         type="button"
@@ -226,21 +227,11 @@ export function ReportBoard({ data }: { data: ReportData }) {
   )
 }
 
-function Kpi({
-  label,
-  value,
-  accent = false,
-}: {
-  label: string
-  value: string
-  accent?: boolean
-}) {
+function Kpi({ label, value }: { label: string; value: string }) {
   return (
-    <Card>
+    <div className="bg-card p-4">
       <p className="text-sm text-muted-foreground">{label}</p>
-      <p className={`mt-1 text-lg font-semibold ${accent ? "text-primary" : ""}`}>
-        {value}
-      </p>
-    </Card>
+      <p className="mt-1 text-lg font-semibold">{value}</p>
+    </div>
   )
 }

@@ -35,7 +35,7 @@ const workerSchema = z.object({
 })
 
 function refreshSettings() {
-  revalidatePath("/dashboard/settings")
+  revalidatePath("/dashboard/settings", "layout")
   revalidatePath("/dashboard/new")
   revalidatePath("/dashboard/workers")
 }

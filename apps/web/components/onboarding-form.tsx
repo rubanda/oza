@@ -7,6 +7,7 @@ import { Button } from "@workspace/ui/components/button"
 
 import { completeOnboarding } from "@/actions/onboarding"
 import { OzaLogo } from "@/components/oza-logo"
+import { Rule, SectionLabel } from "@/components/site-format"
 import { Card, Input, Label } from "@/components/ui/field"
 
 export function OnboardingForm() {
@@ -32,24 +33,38 @@ export function OnboardingForm() {
 
   return (
     <Card className="w-full max-w-md p-6">
-      <OzaLogo priority className="h-9" />
-      <h1 className="mt-4 text-xl font-medium">Set up your car wash</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
+      <OzaLogo priority className="h-8" />
+      <div className="mt-6">
+        <SectionLabel>Setup</SectionLabel>
+        <h1 className="mt-3 text-2xl font-medium tracking-tight">
+          Set up your car wash
+        </h1>
+        <Rule />
+      </div>
+      <p className="mt-4 text-sm leading-6 text-muted-foreground">
         We will add Small Car, SUV, and Big Truck categories so you can start
         logging washes.
       </p>
       <form action={onSubmit} className="mt-6 flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <Label htmlFor="name">Car wash name</Label>
-          <Input id="name" name="name" required />
+          <Input id="name" name="name" required enterKeyHint="next" />
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="location">Location</Label>
-          <Input id="location" name="location" placeholder="Kigali" />
+          <Input
+            id="location"
+            name="location"
+            placeholder="Kigali"
+            enterKeyHint="done"
+          />
         </div>
         {error ? <p className="text-sm">{error}</p> : null}
         <Button type="submit" className="min-h-12" disabled={pending}>
           {pending ? "Saving..." : "Continue"}
+          <span aria-hidden="true" className="ml-1">
+            ›
+          </span>
         </Button>
       </form>
     </Card>

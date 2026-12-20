@@ -9,7 +9,7 @@ export function DotWave({
   tone = "light",
 }: {
   className?: string
-  tone?: "light" | "dark"
+  tone?: "light" | "dark" | "auto"
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
@@ -26,6 +26,14 @@ export function DotWave({
     let frame = 0
     let raf = 0
     let running = true
+
+    function ink() {
+      if (tone === "dark") return "255, 255, 255"
+      if (tone === "auto" && document.documentElement.classList.contains("dark")) {
+        return "255, 255, 255"
+      }
+      return "17, 17, 17"
+    }
 
     function resize() {
       if (!canvas || !context) return
@@ -45,7 +53,10 @@ export function DotWave({
       const time = frame * 0.016
       const columns = Math.max(72, Math.floor(width / 6))
       const rows = Math.max(16, Math.floor(height / 7))
-      const blue = "1, 158, 218"
+      const color = ink()
+      const darkSurface =
+        tone === "dark" ||
+        (tone === "auto" && document.documentElement.classList.contains("dark"))
 
       for (let column = 0; column < columns; column += 1) {
         const columnProgress = column / columns
@@ -61,8 +72,8 @@ export function DotWave({
           if (y < -2 || y > height + 2) continue
 
           const edge = 1 - Math.abs(row - rows / 2) / (rows / 2)
-          const alpha = 0.18 + edge * (tone === "dark" ? 0.72 : 0.62)
-          context.fillStyle = `rgba(${blue}, ${alpha})`
+          const alpha = 0.18 + edge * (darkSurface ? 0.72 : 0.62)
+          context.fillStyle = `rgba(${color}, ${alpha})`
           context.fillRect(x, y, 1.7, 1.7)
         }
       }
@@ -77,10 +88,22 @@ export function DotWave({
     draw()
     window.addEventListener("resize", resize)
 
+    const observer =
+      tone === "auto"
+        ? new MutationObserver(() => {
+            if (reduceMotion) draw()
+          })
+        : null
+    observer?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class"],
+    })
+
     return () => {
       running = false
       window.cancelAnimationFrame(raf)
       window.removeEventListener("resize", resize)
+      observer?.disconnect()
     }
   }, [tone])
 

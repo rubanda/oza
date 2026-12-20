@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation"
 
+import { AuthShell } from "@/components/auth-shell"
 import { OnboardingForm } from "@/components/onboarding-form"
-import { ThemeToggle } from "@/components/theme-toggle"
 import { requireSession } from "@/lib/session"
 
 export default async function OnboardingPage() {
@@ -9,11 +9,8 @@ export default async function OnboardingPage() {
   if (session.user.carWashId) redirect("/dashboard/new")
 
   return (
-    <main className="relative flex min-h-svh items-center justify-center p-4">
-      <div className="absolute top-3 right-3">
-        <ThemeToggle />
-      </div>
+    <AuthShell>
       <OnboardingForm />
-    </main>
+    </AuthShell>
   )
 }

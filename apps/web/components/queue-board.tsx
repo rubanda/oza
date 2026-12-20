@@ -6,7 +6,8 @@ import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { updatePaymentStatus, updateWashStatus } from "@/actions/wash-jobs"
-import { Badge, Card } from "@/components/ui/field"
+import { PageHeader } from "@/components/site-format"
+import { Badge } from "@/components/ui/field"
 import { PAYMENT_LABELS, SETTLEMENT_LABELS } from "@/lib/constants"
 import { elapsedLabel } from "@/lib/dates"
 import { formatRwf } from "@/lib/money"
@@ -89,13 +90,12 @@ export function QueueBoard({
   }
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4">
-      <div>
-        <h1 className="font-heading text-2xl font-semibold">Queue</h1>
-        <p className="text-sm text-muted-foreground">
-          Today&apos;s washes, payments, and remittances.
-        </p>
-      </div>
+    <div className="mx-auto flex max-w-3xl flex-col gap-6">
+      <PageHeader
+        label="Payments"
+        title="Queue"
+        description="Today's washes, payments, and remittances."
+      />
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {(
@@ -111,10 +111,10 @@ export function QueueBoard({
             type="button"
             onClick={() => setFilter(value)}
             className={cn(
-              "min-h-12 rounded-xl border px-3 text-sm font-medium",
+              "min-h-12 px-3 text-sm font-medium",
               filter === value
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-card"
+                ? "bg-primary text-primary-foreground"
+                : "bg-secondary text-foreground hover:bg-muted"
             )}
           >
             {label}
@@ -125,13 +125,14 @@ export function QueueBoard({
       {error ? <p className="text-sm">{error}</p> : null}
 
       {visible.length === 0 ? (
-        <Card>
-          <p className="text-sm text-muted-foreground">No washes in this view.</p>
-        </Card>
+        <p className="text-sm text-muted-foreground">No washes in this view.</p>
       ) : null}
 
       {visible.map((job) => (
-        <Card key={job.id} className="grid gap-3">
+        <div
+          key={job.id}
+          className="grid gap-3 bg-card p-4"
+        >
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-lg font-semibold tracking-wide">
@@ -180,7 +181,7 @@ export function QueueBoard({
                 <>
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="secondary"
                     className="min-h-12"
                     onClick={() =>
                       run(job.id, { paymentStatus: "CASH" }, () =>
@@ -195,7 +196,7 @@ export function QueueBoard({
                   </Button>
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="secondary"
                     className="min-h-12"
                     onClick={() =>
                       run(job.id, { paymentStatus: "MOMO" }, () =>
@@ -214,7 +215,7 @@ export function QueueBoard({
               job.paymentStatus !== "REMITTED" ? (
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   className="min-h-12"
                   onClick={() =>
                     run(job.id, { paymentStatus: "REMITTED" }, () =>
@@ -231,7 +232,7 @@ export function QueueBoard({
               {isOwner ? (
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   className="min-h-12"
                   onClick={() =>
                     run(job.id, { status: "VOIDED" }, () =>
@@ -244,7 +245,7 @@ export function QueueBoard({
               ) : null}
             </div>
           ) : null}
-        </Card>
+        </div>
       ))}
     </div>
   )
