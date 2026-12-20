@@ -25,7 +25,7 @@ export function OzaLogo({
       width={logo.width}
       height={logo.height}
       priority={priority}
-      className={cn("h-8 w-auto", className)}
+      className={cn("h-8 w-auto max-w-full shrink-0 self-start object-contain", className)}
     />
   )
 }
