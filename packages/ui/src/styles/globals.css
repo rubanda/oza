@@ -133,6 +133,13 @@
   body {
     @apply bg-background text-foreground;
     }
+  html:has(.marketing-site) {
+    color-scheme: light;
+    }
+  html:has(.marketing-site) body {
+    background: #f4f5f6;
+    color: #000000;
+    }
   button:not(:disabled), [role="button"]:not(:disabled) {
     cursor: pointer;
     }

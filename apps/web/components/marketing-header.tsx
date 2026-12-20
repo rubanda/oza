@@ -3,10 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 
-import { cn } from "@workspace/ui/lib/utils"
-
 import { OzaLogo } from "@/components/oza-logo"
-import { ThemeToggle } from "@/components/theme-toggle"
 
 const links = [
   { href: "#product", label: "Product" },
@@ -19,68 +16,68 @@ export function MarketingHeader() {
   const [open, setOpen] = useState(false)
 
   return (
-    <>
-      <header className="sticky top-0 z-50 border-b border-border bg-background">
-        <div className="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-          <Link href="/" aria-label="Oza home" className="flex items-center">
-            <OzaLogo priority className="h-7 sm:h-8" />
+    <header className="fixed inset-x-0 top-0 z-50 border-b border-black/5 bg-[#f4f5f6]/95">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
+        <Link href="/" aria-label="Oza home" className="flex items-center">
+          <OzaLogo priority tone="light" className="h-7" />
+        </Link>
+
+        <nav className="hidden items-center gap-6 text-sm text-black/60 md:flex">
+          {links.map((link) => (
+            <a key={link.href} href={link.href} className="hover:text-black">
+              {link.label}
+            </a>
+          ))}
+        </nav>
+
+        <div className="hidden items-center gap-2 md:flex">
+          <Link
+            href="/login"
+            className="inline-flex h-9 items-center bg-[#e0e1e2] px-3 text-sm text-black"
+          >
+            Sign in
           </Link>
-
-          <nav className="hidden items-center gap-6 text-sm font-medium md:flex">
-            {links.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                {link.label}
-              </a>
-            ))}
-          </nav>
-
-          <div className="hidden items-center gap-2 md:flex">
-            <ThemeToggle />
-            <Link
-              href="/login"
-              className="inline-flex min-h-12 items-center px-3 text-sm font-medium"
-            >
-              Sign in
-            </Link>
-            <Link
-              href="/signup"
-              className="inline-flex min-h-12 items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground"
-            >
-              Get started
-            </Link>
-          </div>
-
-          <div className="flex items-center gap-1 md:hidden">
-            <ThemeToggle />
-            <button
-              type="button"
-              className="inline-flex size-12 items-center justify-center rounded-full text-lg text-foreground hover:bg-muted"
-              aria-expanded={open}
-              aria-controls="marketing-menu"
-              onClick={() => setOpen((value) => !value)}
-            >
-              <span className="sr-only">{open ? "Close menu" : "Open menu"}</span>
-              {open ? "×" : "☰"}
-            </button>
-          </div>
+          <Link
+            href="/signup"
+            className="inline-flex h-9 items-center bg-black px-3 text-sm text-white"
+          >
+            Get started
+            <span aria-hidden="true" className="ml-1">
+              ›
+            </span>
+          </Link>
         </div>
-      </header>
+
+        <div className="flex items-center gap-2 md:hidden">
+          <Link
+            href="/signup"
+            className="inline-flex h-10 items-center bg-black px-3 text-sm text-white"
+          >
+            Get started
+          </Link>
+          <button
+            type="button"
+            className="inline-flex size-10 items-center justify-center bg-[#e0e1e2] text-lg text-black"
+            aria-expanded={open}
+            aria-controls="marketing-menu"
+            onClick={() => setOpen((value) => !value)}
+          >
+            <span className="sr-only">{open ? "Close menu" : "Open menu"}</span>
+            {open ? "×" : "☰"}
+          </button>
+        </div>
+      </div>
 
       {open ? (
         <div
           id="marketing-menu"
-          className="fixed inset-x-0 top-16 bottom-0 z-50 flex flex-col bg-background px-4 py-6 md:hidden"
+          className="fixed inset-x-0 top-16 bottom-0 z-50 flex flex-col bg-[#f4f5f6] px-4 py-6 md:hidden"
         >
-          <nav className="flex flex-col gap-2 border-t border-border pt-4">
+          <nav className="flex flex-col gap-5 border-t border-black/10 pt-6 text-2xl text-black/75">
             {links.map((link) => (
               <a
                 key={link.href}
                 href={link.href}
-                className="flex min-h-12 items-center rounded-xl px-3 text-lg font-medium"
                 onClick={() => setOpen(false)}
               >
                 {link.label}
@@ -90,16 +87,14 @@ export function MarketingHeader() {
           <div className="mt-auto flex flex-col gap-2 pb-4">
             <Link
               href="/login"
-              className="inline-flex min-h-12 items-center justify-center rounded-full border border-border bg-card text-sm font-medium"
+              className="inline-flex min-h-12 items-center justify-center bg-[#e0e1e2] text-sm text-black"
               onClick={() => setOpen(false)}
             >
               Sign in
             </Link>
             <Link
               href="/signup"
-              className={cn(
-                "inline-flex min-h-12 items-center justify-center rounded-full bg-primary text-sm font-medium text-primary-foreground"
-              )}
+              className="inline-flex min-h-12 items-center justify-center bg-black text-sm text-white"
               onClick={() => setOpen(false)}
             >
               Get started
@@ -107,6 +102,6 @@ export function MarketingHeader() {
           </div>
         </div>
       ) : null}
-    </>
+    </header>
   )
 }
