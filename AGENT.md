@@ -37,8 +37,9 @@ Oza is a mobile-first car wash management system for Rwanda. Follow these rules 
 - Strict monochrome in both themes. Light mode uses white / off-white backgrounds, near-black text, and gray borders. Dark mode uses near-black backgrounds, off-white text, and the same gray structure.
 - Single accent: Rwanda sky blue `#019EDA`. Keep this accent in light and dark mode.
 - Use the accent only for primary buttons, active states, selected tabs, status badges, and the **Start Wash** CTA.
-- The marketing site, login, onboarding, and dashboard share the same tokens, type, radius, and controls.
-- Theme follows the device by default and can be switched with the theme control or the `d` key.
+- The public marketing site keeps its own layout: fixed header, dotted wave, square actions, and the light SpaceXSI-style page.
+- Login, onboarding, and the dashboard share the same tokens, type, radius, and controls.
+- Theme follows the device by default and can be switched with the theme control or the `d` key on login, onboarding, and the dashboard.
 - Mobile touch targets are at least `min-h-12` (48px).
 - Small screens use a fixed bottom navigation bar.
 - Keep contrast high. Do not introduce extra brand colors.

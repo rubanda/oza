@@ -2,6 +2,7 @@
 
 import { Monitor, Moon, Sun } from "lucide-react"
 import { useTheme } from "next-themes"
+import { usePathname } from "next/navigation"
 import { useEffect, useState } from "react"
 
 import { cn } from "@workspace/ui/lib/utils"
@@ -76,14 +77,19 @@ export function ThemePreference() {
 
 export function ThemeColorSync() {
   const { resolvedTheme } = useTheme()
+  const pathname = usePathname()
 
   useEffect(() => {
-    const color =
-      resolvedTheme === "dark" ? DARK_THEME_COLOR : LIGHT_THEME_COLOR
+    const marketing = pathname === "/"
+    const color = marketing
+      ? "#f4f5f6"
+      : resolvedTheme === "dark"
+        ? DARK_THEME_COLOR
+        : LIGHT_THEME_COLOR
     document
       .querySelectorAll('meta[name="theme-color"]')
       .forEach((meta) => meta.setAttribute("content", color))
-  }, [resolvedTheme])
+  }, [pathname, resolvedTheme])
 
   return null
 }
