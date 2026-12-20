@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 
 import { Button } from "@workspace/ui/components/button"
 
+import { OzaLogo } from "@/components/oza-logo"
 import { Card, Input, Label } from "@/components/ui/field"
 import { authClient } from "@/lib/auth-client"
 
@@ -40,7 +41,9 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
 
   return (
     <Card className="w-full max-w-md p-6">
-      <p className="font-heading text-3xl font-semibold tracking-tight">Oza</p>
+      <Link href="/" aria-label="Oza home" className="inline-flex">
+        <OzaLogo priority className="h-9" />
+      </Link>
       <h1 className="mt-4 text-xl font-medium">
         {mode === "login" ? "Sign in" : "Create your car wash account"}
       </h1>
