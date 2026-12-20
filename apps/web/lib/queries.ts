@@ -10,7 +10,7 @@ import {
   washWorkers,
   workers,
 } from "@/db/schema"
-import { kigaliDayRange, kigaliToday } from "@/lib/dates"
+import { kigaliDayRange, kigaliPeriodRange, kigaliToday } from "@/lib/dates"
 
 export async function getActiveEquipment(carWashId: string) {
   return db
@@ -221,8 +221,12 @@ export async function getWorkerDayBreakdown(carWashId: string, date = kigaliToda
   })
 }
 
-export async function getDailyReport(carWashId: string, date = kigaliToday()) {
-  const { start, end } = kigaliDayRange(date)
+export async function getDailyReport(
+  carWashId: string,
+  from = kigaliToday(),
+  to = from
+) {
+  const { start, end } = kigaliPeriodRange(from, to)
   const carWash = await getCarWash(carWashId)
   const jobs = await db
     .select()
@@ -250,10 +254,16 @@ export async function getDailyReport(carWashId: string, date = kigaliToday()) {
             )
           )
 
-  const dayExpenses = await db
+  const periodExpenses = await db
     .select()
     .from(expenses)
-    .where(and(eq(expenses.carWashId, carWashId), eq(expenses.occurredOn, date)))
+    .where(
+      and(
+        eq(expenses.carWashId, carWashId),
+        gte(expenses.occurredOn, from),
+        lte(expenses.occurredOn, to)
+      )
+    )
     .orderBy(desc(expenses.createdAt))
 
   const staff = await db
@@ -276,7 +286,10 @@ export async function getDailyReport(carWashId: string, date = kigaliToday()) {
         job.settlementMode === "OWNER_CUT" && job.paymentStatus !== "REMITTED"
     )
     .reduce((sum, job) => sum + job.ownerExpectedCut, 0)
-  const expenseTotal = dayExpenses.reduce((sum, expense) => sum + expense.amount, 0)
+  const expenseTotal = periodExpenses.reduce(
+    (sum, expense) => sum + expense.amount,
+    0
+  )
 
   const ownerTake = jobs.reduce((sum, job) => {
     const shares = assignments
@@ -317,9 +330,11 @@ export async function getDailyReport(carWashId: string, date = kigaliToday()) {
 
   return {
     carWash,
-    date,
+    from,
+    to,
+    date: to,
     jobs,
-    expenses: dayExpenses,
+    expenses: periodExpenses,
     workers: staff,
     totals: {
       cars: jobs.length,

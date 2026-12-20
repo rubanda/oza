@@ -1,20 +1,29 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 
 import { Button } from "@workspace/ui/components/button"
+import { cn } from "@workspace/ui/lib/utils"
 
 import { createExpense } from "@/actions/expenses"
 import { PageHeader } from "@/components/site-format"
 import { Badge, Input, Label, Select } from "@/components/ui/field"
 import { EXPENSE_LABELS, EXPENSE_TYPES } from "@/lib/constants"
-import { formatKigaliDate } from "@/lib/dates"
+import {
+  addKigaliDays,
+  formatKigaliDate,
+  formatKigaliPeriod,
+  kigaliToday,
+  type ReportRange,
+} from "@/lib/dates"
 import { formatRwf } from "@/lib/money"
 
 type ReportData = {
   carWashName: string
-  date: string
+  range: ReportRange
+  from: string
+  to: string
   isOwner: boolean
   workers: { id: string; name: string }[]
   totals: {
@@ -32,7 +41,27 @@ type ReportData = {
     amount: number
     note: string
     workerId: string | null
+    occurredOn: string
   }[]
+}
+
+const RANGE_CHIPS: { id: ReportRange; label: string }[] = [
+  { id: "today", label: "Today" },
+  { id: "1m", label: "1 month" },
+  { id: "3m", label: "3 months" },
+  { id: "custom", label: "Custom" },
+]
+
+function reportHref(range: ReportRange, from: string, to: string, date?: string) {
+  if (range === "1m") return "/dashboard/report?range=1m"
+  if (range === "3m") return "/dashboard/report?range=3m"
+  if (range === "custom") {
+    return `/dashboard/report?range=custom&from=${from}&to=${to}`
+  }
+  if (date && date !== kigaliToday()) {
+    return `/dashboard/report?date=${date}`
+  }
+  return "/dashboard/report"
 }
 
 export function ReportBoard({ data }: { data: ReportData }) {
@@ -40,10 +69,19 @@ export function ReportBoard({ data }: { data: ReportData }) {
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const today = kigaliToday()
+  const isSingleDay = data.from === data.to
+  const periodLabel = formatKigaliPeriod(data.from, data.to)
+
+  useEffect(() => {
+    setOpen(false)
+    setMessage(null)
+    setCopied(false)
+  }, [data.range, data.from, data.to])
 
   const summary = useMemo(() => {
     const lines = [
-      `${data.carWashName} — ${formatKigaliDate(`${data.date}T12:00:00+02:00`)}`,
+      `${data.carWashName} — ${periodLabel}`,
       `Cars: ${data.totals.cars}`,
       `Cash: ${formatRwf(data.totals.cash)}`,
       `MoMo/Airtel: ${formatRwf(data.totals.mobileMoney)}`,
@@ -60,27 +98,113 @@ export function ReportBoard({ data }: { data: ReportData }) {
       )
     }
     return lines.join("\n")
-  }, [data])
+  }, [data, periodLabel])
+
+  function goToRange(range: ReportRange) {
+    if (range === "custom") {
+      const from =
+        data.range === "custom" ? data.from : addKigaliDays(today, -29)
+      const to = data.range === "custom" ? data.to : today
+      router.push(reportHref("custom", from, to))
+      return
+    }
+    if (range === "today") {
+      router.push("/dashboard/report")
+      return
+    }
+    router.push(reportHref(range, data.from, data.to))
+  }
+
+  function goToCustom(nextFrom: string, nextTo: string) {
+    let from = nextFrom || data.from
+    let to = nextTo || data.to
+    if (from > to) {
+      ;[from, to] = [to, from]
+    }
+    router.push(reportHref("custom", from, to))
+  }
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <PageHeader
         label="Close"
-        title="Daily report"
-        description="Close the shift and share a clean summary."
-        action={
-          <form className="flex gap-2">
-            <Input
-              type="date"
-              name="date"
-              defaultValue={data.date}
-              onChange={(event) => {
-                router.push(`/dashboard/report?date=${event.target.value}`)
-              }}
-            />
-          </form>
+        title={isSingleDay ? "Daily report" : "Report"}
+        description={
+          isSingleDay
+            ? "Close the shift and share a clean summary."
+            : "See cars, collections, and expenses for this period."
         }
       />
+
+      <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {RANGE_CHIPS.map((chip) => {
+            const active = data.range === chip.id
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => goToRange(chip.id)}
+                className={cn(
+                  "flex min-h-12 items-center justify-center px-3 text-sm font-medium",
+                  active
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-card text-foreground hover:bg-secondary"
+                )}
+              >
+                {chip.label}
+              </button>
+            )
+          })}
+        </div>
+
+        {data.range === "today" ? (
+          <Input
+            type="date"
+            name="date"
+            max={today}
+            value={data.from}
+            onChange={(event) => {
+              const nextDate = event.target.value
+              if (!nextDate) return
+              router.push(reportHref("today", nextDate, nextDate, nextDate))
+            }}
+          />
+        ) : null}
+
+        {data.range === "custom" ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-2">
+              <Label htmlFor="from">From</Label>
+              <Input
+                id="from"
+                type="date"
+                name="from"
+                max={today}
+                value={data.from}
+                onChange={(event) => {
+                  goToCustom(event.target.value, data.to)
+                }}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="to">To</Label>
+              <Input
+                id="to"
+                type="date"
+                name="to"
+                max={today}
+                value={data.to}
+                onChange={(event) => {
+                  goToCustom(data.from, event.target.value)
+                }}
+              />
+            </div>
+          </div>
+        ) : null}
+
+        <p className="text-sm text-muted-foreground">{periodLabel}</p>
+      </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         <Kpi label="Total cars" value={String(data.totals.cars)} />
@@ -119,7 +243,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
           ))}
           {data.categories.length === 0 ? (
             <p className="bg-card px-3 py-3 text-sm text-muted-foreground">
-              No washes on this date.
+              {isSingleDay ? "No washes on this date." : "No washes in this period."}
             </p>
           ) : null}
         </div>
@@ -128,15 +252,17 @@ export function ReportBoard({ data }: { data: ReportData }) {
       <div>
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-medium">Expenses and advances</h2>
-          <Button
-            type="button"
-            className="min-h-12"
-            onClick={() => setOpen((value) => !value)}
-          >
-            {open ? "Close" : "Log expense"}
-          </Button>
+          {isSingleDay ? (
+            <Button
+              type="button"
+              className="min-h-12"
+              onClick={() => setOpen((value) => !value)}
+            >
+              {open ? "Close" : "Log expense"}
+            </Button>
+          ) : null}
         </div>
-        {open ? (
+        {isSingleDay && open ? (
           <form
             className="mt-4 grid gap-3"
             action={async (formData) => {
@@ -146,7 +272,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
                 amount: Number(formData.get("amount") ?? 0),
                 workerId: workerId || undefined,
                 note: String(formData.get("note") ?? ""),
-                occurredOn: data.date,
+                occurredOn: data.from,
               })
               setMessage(result.ok ? "Expense logged." : result.error)
               if (result.ok) {
@@ -205,7 +331,13 @@ export function ReportBoard({ data }: { data: ReportData }) {
             >
               <div>
                 <p className="font-medium">{EXPENSE_LABELS[expense.type]}</p>
-                <p className="text-muted-foreground">{expense.note || "—"}</p>
+                <p className="text-muted-foreground">
+                  {isSingleDay
+                    ? expense.note || "—"
+                    : `${formatKigaliDate(`${expense.occurredOn}T12:00:00+02:00`)}${
+                        expense.note ? ` · ${expense.note}` : ""
+                      }`}
+                </p>
               </div>
               <Badge>{formatRwf(expense.amount)}</Badge>
             </div>

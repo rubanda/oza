@@ -1,4 +1,15 @@
 const KIGALI = "Africa/Kigali"
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+export const REPORT_RANGES = ["today", "1m", "3m", "custom"] as const
+export type ReportRange = (typeof REPORT_RANGES)[number]
+
+export type ReportRangeParams = {
+  range?: string | string[]
+  date?: string | string[]
+  from?: string | string[]
+  to?: string | string[]
+}
 
 export function kigaliToday() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -15,6 +26,96 @@ export function kigaliDayRange(date = kigaliToday()) {
   return { start, end, date }
 }
 
+export function kigaliPeriodRange(from: string, to: string) {
+  return {
+    start: kigaliDayRange(from).start,
+    end: kigaliDayRange(to).end,
+    from,
+    to,
+  }
+}
+
+function kigaliDateParts(date: string) {
+  const [yearText, monthText, dayText] = date.split("-")
+  return {
+    year: Number(yearText),
+    month: Number(monthText),
+    day: Number(dayText),
+  }
+}
+
+export function isKigaliDate(value: string | undefined | null): value is string {
+  if (!value || !ISO_DATE.test(value)) return false
+  const { year, month, day } = kigaliDateParts(value)
+  const utc = new Date(Date.UTC(year, month - 1, day))
+  return (
+    utc.getUTCFullYear() === year &&
+    utc.getUTCMonth() === month - 1 &&
+    utc.getUTCDate() === day
+  )
+}
+
+export function addKigaliDays(date: string, days: number) {
+  const { year, month, day } = kigaliDateParts(date)
+  const utc = new Date(Date.UTC(year, month - 1, day + days))
+  const nextYear = String(utc.getUTCFullYear()).padStart(4, "0")
+  const nextMonth = String(utc.getUTCMonth() + 1).padStart(2, "0")
+  const nextDay = String(utc.getUTCDate()).padStart(2, "0")
+  return `${nextYear}-${nextMonth}-${nextDay}`
+}
+
+export function firstSearchParam(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value
+}
+
+function clampToToday(date: string, today: string) {
+  return date > today ? today : date
+}
+
+export function resolveReportRange(params: ReportRangeParams) {
+  const today = kigaliToday()
+  const range = firstSearchParam(params.range)
+  const date = firstSearchParam(params.date)
+  const fromParam = firstSearchParam(params.from)
+  const toParam = firstSearchParam(params.to)
+
+  if (range === "1m") {
+    return {
+      range: "1m" as const,
+      from: addKigaliDays(today, -29),
+      to: today,
+    }
+  }
+
+  if (range === "3m") {
+    return {
+      range: "3m" as const,
+      from: addKigaliDays(today, -89),
+      to: today,
+    }
+  }
+
+  if (range === "custom") {
+    if (!isKigaliDate(fromParam) || !isKigaliDate(toParam)) {
+      return { range: "today" as const, from: today, to: today }
+    }
+
+    let from = fromParam
+    let to = toParam
+    if (from > to) {
+      ;[from, to] = [to, from]
+    }
+
+    to = clampToToday(to, today)
+    from = clampToToday(from, today)
+
+    return { range: "custom" as const, from, to }
+  }
+
+  const selected = isKigaliDate(date) ? clampToToday(date, today) : today
+  return { range: "today" as const, from: selected, to: selected }
+}
+
 export function formatKigaliDate(date: Date | string) {
   const value = typeof date === "string" ? new Date(date) : date
   return new Intl.DateTimeFormat("en-GB", {
@@ -23,6 +124,12 @@ export function formatKigaliDate(date: Date | string) {
     month: "short",
     year: "numeric",
   }).format(value)
+}
+
+export function formatKigaliPeriod(from: string, to: string) {
+  const startLabel = formatKigaliDate(`${from}T12:00:00+02:00`)
+  if (from === to) return startLabel
+  return `${startLabel} – ${formatKigaliDate(`${to}T12:00:00+02:00`)}`
 }
 
 export function formatKigaliTime(date: Date | string) {

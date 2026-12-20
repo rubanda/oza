@@ -1,26 +1,25 @@
 import { ReportBoard } from "@/components/report-board"
-import { kigaliToday } from "@/lib/dates"
+import { resolveReportRange, type ReportRangeParams } from "@/lib/dates"
 import { getDailyReport } from "@/lib/queries"
 import { requireCarWashSession } from "@/lib/session"
 
 export default async function ReportPage({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string }>
+  searchParams: Promise<ReportRangeParams>
 }) {
   const { carWashId, isOwner } = await requireCarWashSession()
   const params = await searchParams
-  const date =
-    params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date)
-      ? params.date
-      : kigaliToday()
-  const report = await getDailyReport(carWashId, date)
+  const selected = resolveReportRange(params)
+  const report = await getDailyReport(carWashId, selected.from, selected.to)
 
   return (
     <ReportBoard
       data={{
         carWashName: report.carWash?.name ?? "Oza",
-        date: report.date,
+        range: selected.range,
+        from: selected.from,
+        to: selected.to,
         isOwner,
         workers: report.workers.map((worker) => ({
           id: worker.id,
@@ -34,6 +33,7 @@ export default async function ReportPage({
           amount: expense.amount,
           note: expense.note,
           workerId: expense.workerId,
+          occurredOn: expense.occurredOn,
         })),
       }}
     />
