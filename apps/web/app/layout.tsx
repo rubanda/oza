@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { DM_Sans, Geist_Mono, Outfit } from "next/font/google"
+import { DM_Sans, Geist, Geist_Mono, Outfit } from "next/font/google"
 
 import "@workspace/ui/globals.css"
 import { cn } from "@workspace/ui/lib/utils"
@@ -7,6 +7,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { RegisterServiceWorker } from "@/components/register-sw"
 
 const outfitHeading = Outfit({ subsets: ["latin"], variable: "--font-heading" })
+const geistSans = Geist({ subsets: ["latin"], variable: "--font-marketing" })
 const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-sans" })
 const fontMono = Geist_Mono({
   subsets: ["latin"],
@@ -53,7 +54,8 @@ export default function RootLayout({
         fontMono.variable,
         "font-sans",
         dmSans.variable,
-        outfitHeading.variable
+        outfitHeading.variable,
+        geistSans.variable
       )}
     >
       <body className="min-h-svh bg-background text-foreground">
