@@ -37,7 +37,7 @@ export function PageHeader({
   return (
     <div>
       <SectionLabel>{label}</SectionLabel>
-      <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="mt-3 flex items-end justify-between gap-3">
         <h1 className="text-[1.75rem] leading-9 font-medium tracking-tight sm:text-[2rem] sm:leading-10">
           {title}
         </h1>

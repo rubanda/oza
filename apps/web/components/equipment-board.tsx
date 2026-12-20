@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
+import { ChevronRight, Plus } from "lucide-react"
 
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
@@ -12,10 +13,11 @@ import {
   saveEquipment,
   updateEquipmentOps,
 } from "@/actions/equipment"
+import { BottomSheet } from "@/components/bottom-sheet"
 import { PageHeader } from "@/components/site-format"
-import { Badge, Input, Label, Select, Textarea } from "@/components/ui/field"
+import { Input, Label, Select, Textarea } from "@/components/ui/field"
 import { EQUIPMENT_STATUS_LABELS, EQUIPMENT_STATUSES } from "@/lib/constants"
-import { formatKigaliDate, formatKigaliTime } from "@/lib/dates"
+import { formatKigaliTime } from "@/lib/dates"
 import {
   formatEquipmentReading,
   parseEquipmentReading,
@@ -35,6 +37,7 @@ type EquipmentItem = {
 }
 
 type Filter = "all" | "out"
+type SheetMode = "ops" | "edit" | "add"
 
 export function EquipmentBoard({
   items,
@@ -48,13 +51,23 @@ export function EquipmentBoard({
   const router = useRouter()
   const [filter, setFilter] = useState<Filter>("all")
   const [message, setMessage] = useState<string | null>(null)
-  const [editingId, setEditingId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [sheetMode, setSheetMode] = useState<SheetMode | null>(null)
+
+  const outCount = items.filter((item) => item.status === "OUT_OF_SERVICE").length
+  const selected = items.find((item) => item.id === selectedId) ?? null
 
   const visible = useMemo(() => {
+    const ranked = [...items].sort((a, b) => {
+      if (a.status !== b.status) {
+        return a.status === "OUT_OF_SERVICE" ? -1 : 1
+      }
+      return a.name.localeCompare(b.name)
+    })
     if (filter === "out") {
-      return items.filter((item) => item.status === "OUT_OF_SERVICE")
+      return ranked.filter((item) => item.status === "OUT_OF_SERVICE")
     }
-    return items
+    return ranked
   }, [filter, items])
 
   async function refresh(
@@ -63,11 +76,24 @@ export function EquipmentBoard({
   ) {
     if (!result.ok) {
       setMessage(result.error ?? "Something went wrong.")
-      return
+      return false
     }
     setMessage(success)
-    setEditingId(null)
+    setSelectedId(null)
+    setSheetMode(null)
     router.refresh()
+    return true
+  }
+
+  function openItem(id: string) {
+    setMessage(null)
+    setSelectedId(id)
+    setSheetMode("ops")
+  }
+
+  function closeSheet() {
+    setSelectedId(null)
+    setSheetMode(null)
   }
 
   return (
@@ -75,7 +101,24 @@ export function EquipmentBoard({
       <PageHeader
         label="Site"
         title="Equipment"
-        description="Track what is working, what is in maintenance, and the latest tank or pressure reading."
+        description="Track status, maintenance notes, and latest readings."
+        action={
+          isOwner ? (
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-12"
+              onClick={() => {
+                setMessage(null)
+                setSelectedId(null)
+                setSheetMode("add")
+              }}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Add
+            </Button>
+          ) : null
+        }
       />
 
       {message ? <p className="text-sm">{message}</p> : null}
@@ -83,8 +126,8 @@ export function EquipmentBoard({
       <div className="grid grid-cols-2 gap-2">
         {(
           [
-            ["all", "All"],
-            ["out", "Out of service"],
+            ["all", `All (${items.length})`],
+            ["out", `Out of service (${outCount})`],
           ] as const
         ).map(([value, label]) => (
           <button
@@ -115,10 +158,7 @@ export function EquipmentBoard({
               type="button"
               className="min-h-12"
               onClick={async () =>
-                refresh(
-                  await addStandardEquipmentKit(),
-                  "Standard kit added."
-                )
+                refresh(await addStandardEquipmentKit(), "Standard kit added.")
               }
             >
               Add standard kit
@@ -133,304 +173,361 @@ export function EquipmentBoard({
         </p>
       ) : null}
 
-      {visible.map((item) => (
-        <EquipmentCard
-          key={`${item.id}-${item.updatedAt}`}
-          item={item}
-          isOwner={isOwner}
-          editing={editingId === item.id}
-          onEdit={() => setEditingId(item.id)}
-          onCancelEdit={() => setEditingId(null)}
-          onSaved={refresh}
-        />
-      ))}
-
-      {isOwner ? (
-        <form
-          className="grid gap-3 bg-card p-4"
-          action={async (formData) => {
-            const tracksReading = formData.get("tracksReading") === "on"
-            await refresh(
-              await saveEquipment({
-                name: String(formData.get("name") ?? ""),
-                tracksReading,
-                readingUnit: String(formData.get("readingUnit") ?? ""),
-                readingDecimals: Number(formData.get("readingDecimals") ?? 0),
-              }),
-              "Equipment added."
-            )
-          }}
-        >
-          <p className="font-medium">Add item</p>
-          <div className="grid gap-2">
-            <Label htmlFor="new-name">Name</Label>
-            <Input id="new-name" name="name" placeholder="Water tank" required />
-          </div>
-          <label className="flex min-h-12 items-center gap-2 text-sm">
-            <input type="checkbox" name="tracksReading" />
-            Track a reading
-          </label>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="grid gap-2">
-              <Label htmlFor="new-unit">Unit</Label>
-              <Input
-                id="new-unit"
-                name="readingUnit"
-                placeholder="% or bar"
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="new-decimals">Decimals</Label>
-              <Select id="new-decimals" name="readingDecimals" defaultValue="0">
-                <option value="0">Whole number</option>
-                <option value="1">One decimal</option>
-              </Select>
-            </div>
-          </div>
-          <Button type="submit" className="min-h-12">
-            Add equipment
-          </Button>
-        </form>
+      {visible.length > 0 ? (
+        <div className="overflow-hidden bg-card">
+          {visible.map((item, index) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => openItem(item.id)}
+              className={cn(
+                "flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3 text-left",
+                index > 0 ? "border-t border-border" : ""
+              )}
+            >
+              <span className="min-w-0">
+                <span className="block font-medium">{item.name}</span>
+                <span className="mt-0.5 block truncate text-sm text-muted-foreground">
+                  {itemDetail(item)}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-2">
+                <span
+                  className={cn(
+                    "text-sm",
+                    item.status === "OUT_OF_SERVICE"
+                      ? "font-medium"
+                      : "text-muted-foreground"
+                  )}
+                >
+                  {EQUIPMENT_STATUS_LABELS[item.status]}
+                </span>
+                <ChevronRight
+                  className="size-4 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </span>
+            </button>
+          ))}
+        </div>
       ) : null}
+
+      <BottomSheet
+        open={sheetMode === "ops" && selected !== null}
+        title={selected?.name ?? "Equipment"}
+        subtitle={
+          selected
+            ? `Last updated ${formatKigaliTime(selected.updatedAt)}`
+            : undefined
+        }
+        actionLabel={isOwner ? "Edit" : undefined}
+        showClose
+        onAction={() => setSheetMode("edit")}
+        onClose={closeSheet}
+      >
+        {selected ? (
+          <EquipmentOpsForm
+            key={`${selected.id}-${selected.updatedAt}`}
+            item={selected}
+            onSaved={refresh}
+          />
+        ) : null}
+      </BottomSheet>
+
+      <BottomSheet
+        open={sheetMode === "edit" && selected !== null}
+        title={selected?.name ?? "Edit item"}
+        subtitle="Name, reading, and unit"
+        actionLabel="Back"
+        showClose
+        onAction={() => setSheetMode("ops")}
+        onClose={closeSheet}
+      >
+        {selected ? (
+          <EquipmentEditForm
+            key={selected.id}
+            item={selected}
+            onSaved={refresh}
+          />
+        ) : null}
+      </BottomSheet>
+
+      <BottomSheet
+        open={sheetMode === "add"}
+        title="Add equipment"
+        subtitle="Name the item and choose whether it tracks a reading."
+        showClose
+        onClose={closeSheet}
+      >
+        <EquipmentAddForm onSaved={refresh} />
+      </BottomSheet>
     </div>
   )
 }
 
-function EquipmentCard({
+function itemDetail(item: EquipmentItem) {
+  const time = formatKigaliTime(item.updatedAt)
+  if (item.note) return `${item.note} · ${time}`
+  if (item.tracksReading) {
+    return `${formatEquipmentReading(
+      item.readingValue,
+      item.readingDecimals,
+      item.readingUnit
+    )} · ${time}`
+  }
+  return time
+}
+
+function EquipmentOpsForm({
   item,
-  isOwner,
-  editing,
-  onEdit,
-  onCancelEdit,
   onSaved,
 }: {
   item: EquipmentItem
-  isOwner: boolean
-  editing: boolean
-  onEdit: () => void
-  onCancelEdit: () => void
   onSaved: (
     result: { ok: boolean; error?: string },
     success: string
-  ) => Promise<void>
+  ) => Promise<boolean>
 }) {
   const [status, setStatus] = useState(item.status)
   const [note, setNote] = useState(item.note)
   const [reading, setReading] = useState(
     readingToInputValue(item.readingValue, item.readingDecimals)
   )
-  const [localError, setLocalError] = useState<string | null>(null)
-
-  const outOfService = item.status === "OUT_OF_SERVICE"
+  const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
 
   return (
-    <div className="grid gap-3 bg-card p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-lg font-medium">{item.name}</p>
-          <p className="text-sm text-muted-foreground">
-            Updated {formatKigaliDate(item.updatedAt)} ·{" "}
-            {formatKigaliTime(item.updatedAt)}
-          </p>
-        </div>
-        <Badge tone={outOfService ? "strong" : "muted"}>
-          {EQUIPMENT_STATUS_LABELS[item.status]}
-        </Badge>
+    <div className="grid gap-4">
+      <div className="grid grid-cols-2 gap-1 bg-muted p-1">
+        {EQUIPMENT_STATUSES.map((value) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => setStatus(value)}
+            className={cn(
+              "min-h-12 px-3 text-sm font-medium",
+              status === value
+                ? "bg-card text-foreground dark:bg-secondary"
+                : "text-muted-foreground"
+            )}
+          >
+            {EQUIPMENT_STATUS_LABELS[value]}
+          </button>
+        ))}
       </div>
 
       {item.tracksReading ? (
-        <p className="text-sm">
-          <span className="text-muted-foreground">Reading · </span>
-          <span className="font-medium">
-            {formatEquipmentReading(
-              item.readingValue,
-              item.readingDecimals,
-              item.readingUnit
-            )}
-          </span>
-        </p>
-      ) : null}
-
-      {item.note ? (
-        <p className="text-sm text-muted-foreground">{item.note}</p>
-      ) : null}
-
-      <div className="grid gap-3">
-        <div className="grid grid-cols-2 gap-2">
-          {EQUIPMENT_STATUSES.map((value) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setStatus(value)}
-              className={cn(
-                "min-h-12 px-3 text-sm font-medium",
-                status === value
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-secondary text-foreground hover:bg-muted"
-              )}
-            >
-              {EQUIPMENT_STATUS_LABELS[value]}
-            </button>
-          ))}
-        </div>
-
-        {item.tracksReading ? (
-          <div className="grid gap-2">
-            <Label htmlFor={`reading-${item.id}`}>
-              Current reading{item.readingUnit ? ` (${item.readingUnit})` : ""}
-            </Label>
-            <Input
-              id={`reading-${item.id}`}
-              inputMode="decimal"
-              value={reading}
-              onChange={(event) => setReading(event.target.value)}
-              placeholder={item.readingDecimals === 1 ? "3.2" : "70"}
-            />
-          </div>
-        ) : null}
-
         <div className="grid gap-2">
-          <Label htmlFor={`note-${item.id}`}>Note</Label>
-          <Textarea
-            id={`note-${item.id}`}
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            placeholder={
-              status === "OUT_OF_SERVICE" ? "Pump leaking" : "Optional note"
-            }
-            maxLength={200}
+          <Label htmlFor={`reading-${item.id}`}>
+            {item.readingUnit === "bar"
+              ? "Pressure reading (bar)"
+              : `Reading${item.readingUnit ? ` (${item.readingUnit})` : ""}`}
+          </Label>
+          <Input
+            id={`reading-${item.id}`}
+            inputMode="decimal"
+            value={reading}
+            onChange={(event) => setReading(event.target.value)}
+            placeholder={item.readingDecimals === 1 ? "3.2" : "70"}
           />
         </div>
+      ) : null}
 
-        {localError ? <p className="text-sm">{localError}</p> : null}
-
-        <Button
-          type="button"
-          className="min-h-12"
-          onClick={async () => {
-            setLocalError(null)
-            let readingValue: number | null | undefined
-            if (item.tracksReading) {
-              const parsed = parseEquipmentReading(
-                reading,
-                item.readingDecimals
-              )
-              if (!parsed.ok) {
-                setLocalError(parsed.error)
-                return
-              }
-              readingValue = parsed.value
-            }
-
-            await onSaved(
-              await updateEquipmentOps({
-                id: item.id,
-                status,
-                note,
-                readingValue,
-              }),
-              `${item.name} updated.`
-            )
-          }}
-        >
-          Save update
-        </Button>
+      <div className="grid gap-2">
+        <Label htmlFor={`note-${item.id}`}>Note</Label>
+        <Textarea
+          id={`note-${item.id}`}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          placeholder={
+            status === "OUT_OF_SERVICE" ? "Pump leaking" : "Optional note"
+          }
+          maxLength={200}
+        />
       </div>
 
-      {isOwner ? (
-        editing ? (
-          <form
-            className="grid gap-3 border-t border-border pt-3"
-            action={async (formData) => {
-              const tracksReading = formData.get("tracksReading") === "on"
-              await onSaved(
-                await saveEquipment({
-                  id: item.id,
-                  name: String(formData.get("name") ?? ""),
-                  tracksReading,
-                  readingUnit: String(formData.get("readingUnit") ?? ""),
-                  readingDecimals: Number(formData.get("readingDecimals") ?? 0),
-                }),
-                "Equipment saved."
-              )
-            }}
-          >
-            <div className="grid gap-2">
-              <Label htmlFor={`edit-name-${item.id}`}>Name</Label>
-              <Input
-                id={`edit-name-${item.id}`}
-                name="name"
-                defaultValue={item.name}
-                required
-              />
-            </div>
-            <label className="flex min-h-12 items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                name="tracksReading"
-                defaultChecked={item.tracksReading}
-              />
-              Track a reading
-            </label>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="grid gap-2">
-                <Label htmlFor={`edit-unit-${item.id}`}>Unit</Label>
-                <Input
-                  id={`edit-unit-${item.id}`}
-                  name="readingUnit"
-                  defaultValue={item.readingUnit}
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor={`edit-decimals-${item.id}`}>Decimals</Label>
-                <Select
-                  id={`edit-decimals-${item.id}`}
-                  name="readingDecimals"
-                  defaultValue={String(item.readingDecimals)}
-                >
-                  <option value="0">Whole number</option>
-                  <option value="1">One decimal</option>
-                </Select>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <Button type="submit" className="min-h-12 flex-1">
-                Save item
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-12"
-                onClick={onCancelEdit}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-12"
-                onClick={async () =>
-                  onSaved(
-                    await deactivateEquipment(item.id),
-                    "Equipment removed."
-                  )
-                }
-              >
-                Remove
-              </Button>
-            </div>
-          </form>
-        ) : (
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-12"
-            onClick={onEdit}
-          >
-            Edit item
-          </Button>
-        )
-      ) : null}
+      {error ? <p className="text-sm">{error}</p> : null}
+
+      <Button
+        type="button"
+        className="min-h-12 w-full text-base"
+        disabled={pending}
+        onClick={async () => {
+          setError(null)
+          let readingValue: number | null | undefined
+          if (item.tracksReading) {
+            const parsed = parseEquipmentReading(reading, item.readingDecimals)
+            if (!parsed.ok) {
+              setError(parsed.error)
+              return
+            }
+            readingValue = parsed.value
+          }
+
+          setPending(true)
+          const ok = await onSaved(
+            await updateEquipmentOps({
+              id: item.id,
+              status,
+              note,
+              readingValue,
+            }),
+            `${item.name} updated.`
+          )
+          if (!ok) setPending(false)
+        }}
+      >
+        {pending ? "Saving..." : "Save update"}
+      </Button>
     </div>
+  )
+}
+
+function EquipmentEditForm({
+  item,
+  onSaved,
+}: {
+  item: EquipmentItem
+  onSaved: (
+    result: { ok: boolean; error?: string },
+    success: string
+  ) => Promise<boolean>
+}) {
+  const [pending, setPending] = useState(false)
+
+  return (
+    <form
+      className="grid gap-4"
+      action={async (formData) => {
+        const tracksReading = formData.get("tracksReading") === "on"
+        setPending(true)
+        const ok = await onSaved(
+          await saveEquipment({
+            id: item.id,
+            name: String(formData.get("name") ?? ""),
+            tracksReading,
+            readingUnit: String(formData.get("readingUnit") ?? ""),
+            readingDecimals: Number(formData.get("readingDecimals") ?? 0),
+          }),
+          "Equipment saved."
+        )
+        if (!ok) setPending(false)
+      }}
+    >
+      <div className="grid gap-2">
+        <Label htmlFor={`edit-name-${item.id}`}>Name</Label>
+        <Input
+          id={`edit-name-${item.id}`}
+          name="name"
+          defaultValue={item.name}
+          required
+        />
+      </div>
+      <label className="flex min-h-12 items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          name="tracksReading"
+          defaultChecked={item.tracksReading}
+        />
+        Track a reading
+      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-2">
+          <Label htmlFor={`edit-unit-${item.id}`}>Unit</Label>
+          <Input
+            id={`edit-unit-${item.id}`}
+            name="readingUnit"
+            defaultValue={item.readingUnit}
+            placeholder="% or bar"
+          />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`edit-decimals-${item.id}`}>Decimals</Label>
+          <Select
+            id={`edit-decimals-${item.id}`}
+            name="readingDecimals"
+            defaultValue={String(item.readingDecimals)}
+          >
+            <option value="0">Whole number</option>
+            <option value="1">One decimal</option>
+          </Select>
+        </div>
+      </div>
+      <Button type="submit" className="min-h-12" disabled={pending}>
+        {pending ? "Saving..." : "Save item"}
+      </Button>
+      <Button
+        type="button"
+        variant="secondary"
+        className="min-h-12"
+        disabled={pending}
+        onClick={async () => {
+          setPending(true)
+          const ok = await onSaved(
+            await deactivateEquipment(item.id),
+            "Equipment removed."
+          )
+          if (!ok) setPending(false)
+        }}
+      >
+        Remove
+      </Button>
+    </form>
+  )
+}
+
+function EquipmentAddForm({
+  onSaved,
+}: {
+  onSaved: (
+    result: { ok: boolean; error?: string },
+    success: string
+  ) => Promise<boolean>
+}) {
+  const [pending, setPending] = useState(false)
+
+  return (
+    <form
+      className="grid gap-4"
+      action={async (formData) => {
+        const tracksReading = formData.get("tracksReading") === "on"
+        setPending(true)
+        const ok = await onSaved(
+          await saveEquipment({
+            name: String(formData.get("name") ?? ""),
+            tracksReading,
+            readingUnit: String(formData.get("readingUnit") ?? ""),
+            readingDecimals: Number(formData.get("readingDecimals") ?? 0),
+          }),
+          "Equipment added."
+        )
+        if (!ok) setPending(false)
+      }}
+    >
+      <div className="grid gap-2">
+        <Label htmlFor="new-name">Name</Label>
+        <Input id="new-name" name="name" placeholder="Water tank" required />
+      </div>
+      <label className="flex min-h-12 items-center gap-2 text-sm">
+        <input type="checkbox" name="tracksReading" />
+        Track a reading
+      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-2">
+          <Label htmlFor="new-unit">Unit</Label>
+          <Input id="new-unit" name="readingUnit" placeholder="% or bar" />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="new-decimals">Decimals</Label>
+          <Select id="new-decimals" name="readingDecimals" defaultValue="0">
+            <option value="0">Whole number</option>
+            <option value="1">One decimal</option>
+          </Select>
+        </div>
+      </div>
+      <Button type="submit" className="min-h-12" disabled={pending}>
+        {pending ? "Adding..." : "Add equipment"}
+      </Button>
+    </form>
   )
 }

@@ -19,8 +19,23 @@ export default async function NewWashPage() {
 
   return (
     <NewWashForm
-      categories={data.categories}
-      workers={data.workers}
+      categories={data.categories.map((category) => ({
+        id: category.id,
+        name: category.name,
+        basePrice: category.basePrice,
+        ownerCutAmount: category.ownerCutAmount,
+        workerDefaultShare: category.workerDefaultShare,
+        uses: category.uses,
+      }))}
+      workers={data.workers.map((worker) => ({
+        id: worker.id,
+        name: worker.name,
+        commissionType: worker.commissionType,
+        commissionValue: worker.commissionValue,
+        activeJobs: worker.activeJobs,
+      }))}
+      recentVehicles={data.recentVehicles}
+      suggestedWorkerIds={data.suggestedWorkerIds}
       defaultSettlementMode={data.carWash.defaultSettlementMode}
       outOfService={outOfService}
     />
