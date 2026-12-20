@@ -65,6 +65,43 @@ export async function getCarWash(carWashId: string) {
   return carWash ?? null
 }
 
+export async function getDashboardNavCounts(carWashId: string) {
+  const { start, end } = kigaliDayRange()
+  const [[queue], [staff], [alerts]] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(washJobs)
+      .where(
+        and(
+          eq(washJobs.carWashId, carWashId),
+          eq(washJobs.status, "IN_PROGRESS"),
+          gte(washJobs.startedAt, start),
+          lte(washJobs.startedAt, end)
+        )
+      ),
+    db
+      .select({ value: count() })
+      .from(workers)
+      .where(and(eq(workers.carWashId, carWashId), eq(workers.isActive, true))),
+    db
+      .select({ value: count() })
+      .from(equipment)
+      .where(
+        and(
+          eq(equipment.carWashId, carWashId),
+          eq(equipment.isActive, true),
+          eq(equipment.status, "OUT_OF_SERVICE")
+        )
+      ),
+  ])
+
+  return {
+    queue: Number(queue?.value ?? 0),
+    workers: Number(staff?.value ?? 0),
+    equipment: Number(alerts?.value ?? 0),
+  }
+}
+
 export async function getNewWashPageData(carWashId: string) {
   const carWash = await getCarWash(carWashId)
   const [categories, staff, usageRows, recentVehicles, activeJobs, recentAssignments] =

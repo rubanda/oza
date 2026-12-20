@@ -1,0 +1,123 @@
+"use server"
+
+import { headers } from "next/headers"
+import { revalidatePath } from "next/cache"
+import { z } from "zod"
+
+import { fail, ok } from "@/lib/action-result"
+import { auth } from "@/lib/auth"
+import { requireCarWashSession } from "@/lib/session"
+
+const nameSchema = z.string().trim().min(2).max(80)
+const photoSchema = z
+  .string()
+  .max(180_000)
+  .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/)
+
+const passwordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z.string().min(8).max(128),
+})
+
+function refreshProfile() {
+  revalidatePath("/dashboard", "layout")
+  revalidatePath("/dashboard/profile")
+}
+
+function authErrorMessage(error: unknown, fallback: string) {
+  if (error && typeof error === "object") {
+    const code =
+      "body" in error &&
+      error.body &&
+      typeof error.body === "object" &&
+      "code" in error.body
+        ? String(error.body.code)
+        : "code" in error
+          ? String(error.code)
+          : ""
+    if (code === "INVALID_PASSWORD") return "Current password is incorrect."
+    if ("message" in error && typeof error.message === "string" && error.message) {
+      return error.message
+    }
+  }
+  return fallback
+}
+
+export async function updateProfileName(input: unknown) {
+  await requireCarWashSession()
+  const parsed = nameSchema.safeParse(input)
+  if (!parsed.success) {
+    return fail("Enter a name with at least 2 characters.")
+  }
+
+  try {
+    await auth.api.updateUser({
+      body: { name: parsed.data },
+      headers: await headers(),
+    })
+  } catch (error) {
+    return fail(authErrorMessage(error, "Could not save your name."))
+  }
+
+  refreshProfile()
+  return ok(undefined)
+}
+
+export async function updateProfilePhoto(input: unknown) {
+  await requireCarWashSession()
+  const parsed = photoSchema.safeParse(input)
+  if (!parsed.success) {
+    return fail("Choose a smaller photo and try again.")
+  }
+
+  try {
+    await auth.api.updateUser({
+      body: { image: parsed.data },
+      headers: await headers(),
+    })
+  } catch (error) {
+    return fail(authErrorMessage(error, "Could not save your photo."))
+  }
+
+  refreshProfile()
+  return ok(undefined)
+}
+
+export async function removeProfilePhoto() {
+  await requireCarWashSession()
+
+  try {
+    await auth.api.updateUser({
+      body: { image: null },
+      headers: await headers(),
+    })
+  } catch (error) {
+    return fail(authErrorMessage(error, "Could not remove your photo."))
+  }
+
+  refreshProfile()
+  return ok(undefined)
+}
+
+export async function changeProfilePassword(input: unknown) {
+  await requireCarWashSession()
+  const parsed = passwordSchema.safeParse(input)
+  if (!parsed.success) {
+    return fail("Use your current password and a new password of at least 8 characters.")
+  }
+
+  try {
+    await auth.api.changePassword({
+      body: {
+        currentPassword: parsed.data.currentPassword,
+        newPassword: parsed.data.newPassword,
+        revokeOtherSessions: false,
+      },
+      headers: await headers(),
+    })
+  } catch (error) {
+    return fail(authErrorMessage(error, "Could not change your password."))
+  }
+
+  return ok(undefined)
+}

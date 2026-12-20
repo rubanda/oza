@@ -57,6 +57,7 @@ export async function createExpense(input: unknown) {
     createdByUserId: user.id,
   })
 
+  revalidatePath("/dashboard", "layout")
   revalidatePath("/dashboard/report")
   revalidatePath("/dashboard/workers")
   return ok(undefined)
@@ -81,6 +82,7 @@ export async function deleteExpense(input: unknown) {
     .delete(expenses)
     .where(and(eq(expenses.id, expense.id), eq(expenses.carWashId, carWashId)))
 
+  revalidatePath("/dashboard", "layout")
   revalidatePath("/dashboard/report")
   revalidatePath("/dashboard/workers")
   return ok(undefined)

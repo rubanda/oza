@@ -31,6 +31,7 @@ const opsSchema = z.object({
 })
 
 function refreshEquipment() {
+  revalidatePath("/dashboard", "layout")
   revalidatePath("/dashboard/equipment")
   revalidatePath("/dashboard/new")
   revalidatePath("/dashboard/queue")

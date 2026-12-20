@@ -123,6 +123,7 @@ export async function settleWorker(input: unknown) {
     }
   }
 
+  revalidatePath("/dashboard", "layout")
   revalidatePath("/dashboard/workers")
   revalidatePath("/dashboard/queue")
   revalidatePath("/dashboard/report")

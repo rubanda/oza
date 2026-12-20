@@ -27,6 +27,11 @@ export default async function SettingsPage() {
 
       <SettingsGroup>
         <SettingsLinkRow
+          href="/dashboard/profile"
+          title="Profile"
+          detail="Name, photo, password"
+        />
+        <SettingsLinkRow
           href="/dashboard/settings/appearance"
           title="Appearance"
           detail="Theme"

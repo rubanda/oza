@@ -36,6 +36,7 @@ const createWashSchema = z.object({
 })
 
 function refreshOps() {
+  revalidatePath("/dashboard", "layout")
   revalidatePath("/dashboard/new")
   revalidatePath("/dashboard/queue")
   revalidatePath("/dashboard/workers")
