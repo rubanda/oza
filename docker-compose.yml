@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: oza
+      POSTGRES_PASSWORD: oza
+      POSTGRES_DB: oza
+    ports:
+      - "5432:5432"
+    volumes:
+      - oza-db:/var/lib/postgresql/data
+
+  web:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://oza:oza@db:5432/oza
+      BETTER_AUTH_SECRET: oza-dev-secret-change-me-32chars-min
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+    depends_on:
+      - db
+
+volumes:
+  oza-db:

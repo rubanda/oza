@@ -1,21 +1,62 @@
-# shadcn/ui monorepo template
+# Oza
 
-This is a Next.js monorepo template with shadcn/ui.
+Mobile-first car wash management for Rwanda. Log a wash quickly, run the queue, settle workers, and close the day in RWF.
 
-## Adding components
+## Stack
 
-To add components to your app, run the following command at the root of your `web` app:
+- Next.js App Router, TypeScript, Tailwind CSS
+- Drizzle ORM + PostgreSQL
+- Better Auth (email and password)
+- Server Actions + Zod
+
+## Setup
+
+1. Copy environment files:
 
 ```bash
-pnpm dlx shadcn@latest add button -c apps/web
+cp .env.example apps/web/.env
 ```
 
-This will place the ui components in the `packages/ui/src/components` directory.
+2. Start PostgreSQL and create the database:
 
-## Using components
-
-To use the components in your app, import them from the `ui` package.
-
-```tsx
-import { Button } from "@workspace/ui/components/button";
+```bash
+createdb oza
 ```
+
+3. Install, push schema, and seed:
+
+```bash
+pnpm install
+pnpm db:setup
+```
+
+4. Run the app:
+
+```bash
+pnpm dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+### Seed login
+
+- Email: `owner@oza.rw`
+- Password: `OzaPilot2026!`
+
+The seed creates **Oza Pilot Kigali**, three workers, and Small Car / SUV / Big Truck categories.
+
+## Scripts
+
+- `pnpm dev` — start the web app
+- `pnpm db:push` — push the Drizzle schema
+- `pnpm db:seed` — seed the pilot car wash
+- `pnpm build` — production build
+- `pnpm lint` / `pnpm typecheck`
+
+## Docker
+
+```bash
+docker compose up --build
+```
+
+See `AGENT.md` for architecture and design rules.
