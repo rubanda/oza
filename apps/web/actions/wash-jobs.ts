@@ -1,0 +1,258 @@
+"use server"
+
+import { and, desc, eq, ilike, inArray, sql } from "drizzle-orm"
+import { revalidatePath } from "next/cache"
+import { z } from "zod"
+
+import { db } from "@/db"
+import {
+  vehicleCategories,
+  vehicles,
+  washJobs,
+  washWorkers,
+  workers,
+} from "@/db/schema"
+import { fail, ok } from "@/lib/action-result"
+import { PAYMENT_STATUSES, SETTLEMENT_MODES, WASH_STATUSES } from "@/lib/constants"
+import { createId } from "@/lib/ids"
+import { normalizePlate } from "@/lib/plate"
+import { requireCarWashSession } from "@/lib/session"
+
+const createWashSchema = z.object({
+  plate: z.string().trim().min(3).max(20),
+  categoryId: z.string().min(1),
+  chargedAmount: z.number().int().min(0),
+  ownerExpectedCut: z.number().int().min(0),
+  settlementMode: z.enum(SETTLEMENT_MODES),
+  paymentStatus: z.enum(PAYMENT_STATUSES).default("UNPAID"),
+  workerShares: z
+    .array(
+      z.object({
+        workerId: z.string().min(1),
+        shareAmount: z.number().int().min(0),
+      })
+    )
+    .min(1),
+})
+
+function refreshOps() {
+  revalidatePath("/dashboard/new")
+  revalidatePath("/dashboard/queue")
+  revalidatePath("/dashboard/workers")
+  revalidatePath("/dashboard/report")
+}
+
+export async function searchVehiclesByPlate(query: string) {
+  const { carWashId } = await requireCarWashSession()
+  const plate = normalizePlate(query)
+  if (plate.length < 2) return []
+
+  const rows = await db
+    .select({
+      id: vehicles.id,
+      plate: vehicles.plate,
+      categoryId: vehicles.categoryId,
+      visitCount: vehicles.visitCount,
+      categoryName: vehicleCategories.name,
+    })
+    .from(vehicles)
+    .leftJoin(
+      vehicleCategories,
+      eq(vehicles.categoryId, vehicleCategories.id)
+    )
+    .where(
+      and(eq(vehicles.carWashId, carWashId), ilike(vehicles.plate, `${plate}%`))
+    )
+    .orderBy(desc(vehicles.lastVisitAt), desc(vehicles.visitCount))
+    .limit(5)
+
+  return rows
+}
+
+export async function createWashJob(input: unknown) {
+  const { carWashId, user } = await requireCarWashSession()
+  const parsed = createWashSchema.safeParse(input)
+  if (!parsed.success) {
+    return fail("Check the wash details and try again.")
+  }
+
+  const plate = normalizePlate(parsed.data.plate)
+  if (plate.length < 3) {
+    return fail("Enter a valid plate number.")
+  }
+
+  if (parsed.data.ownerExpectedCut > parsed.data.chargedAmount) {
+    return fail("Owner cut cannot be higher than the charged amount.")
+  }
+
+  const [category] = await db
+    .select()
+    .from(vehicleCategories)
+    .where(
+      and(
+        eq(vehicleCategories.id, parsed.data.categoryId),
+        eq(vehicleCategories.carWashId, carWashId),
+        eq(vehicleCategories.isActive, true)
+      )
+    )
+    .limit(1)
+
+  if (!category) return fail("Choose a vehicle category.")
+
+  const workerIds = parsed.data.workerShares.map((share) => share.workerId)
+  const uniqueWorkerIds = new Set(workerIds)
+  if (uniqueWorkerIds.size !== workerIds.length) {
+    return fail("Each worker can only be selected once.")
+  }
+
+  const selectedWorkers = await db
+    .select()
+    .from(workers)
+    .where(
+      and(
+        eq(workers.carWashId, carWashId),
+        eq(workers.isActive, true),
+        inArray(workers.id, workerIds)
+      )
+    )
+
+  if (selectedWorkers.length !== workerIds.length) {
+    return fail("Select active workers from this car wash.")
+  }
+
+  const washJobId = createId()
+
+  await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(vehicles)
+      .where(and(eq(vehicles.carWashId, carWashId), eq(vehicles.plate, plate)))
+      .limit(1)
+
+    let vehicleId = existing?.id
+    if (existing) {
+      await tx
+        .update(vehicles)
+        .set({
+          categoryId: category.id,
+          visitCount: sql`${vehicles.visitCount} + 1`,
+          lastVisitAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(vehicles.id, existing.id))
+    } else {
+      vehicleId = createId()
+      await tx.insert(vehicles).values({
+        id: vehicleId,
+        carWashId,
+        plate,
+        categoryId: category.id,
+        visitCount: 1,
+        lastVisitAt: new Date(),
+      })
+    }
+
+    await tx.insert(washJobs).values({
+      id: washJobId,
+      carWashId,
+      vehicleId: vehicleId!,
+      plate,
+      categoryId: category.id,
+      categoryName: category.name,
+      chargedAmount: parsed.data.chargedAmount,
+      ownerExpectedCut: parsed.data.ownerExpectedCut,
+      settlementMode: parsed.data.settlementMode,
+      status: "IN_PROGRESS",
+      paymentStatus: parsed.data.paymentStatus,
+      createdByUserId: user.id,
+    })
+
+    await tx.insert(washWorkers).values(
+      parsed.data.workerShares.map((share) => ({
+        id: createId(),
+        carWashId,
+        washJobId,
+        workerId: share.workerId,
+        shareAmount: share.shareAmount,
+      }))
+    )
+  })
+
+  refreshOps()
+  return ok({ washJobId, plate })
+}
+
+export async function updateWashStatus(input: unknown) {
+  const { carWashId, isOwner } = await requireCarWashSession()
+  const parsed = z
+    .object({
+      washJobId: z.string().min(1),
+      status: z.enum(WASH_STATUSES),
+    })
+    .safeParse(input)
+
+  if (!parsed.success) return fail("Could not update wash status.")
+  if (parsed.data.status === "VOIDED" && !isOwner) {
+    return fail("Only the owner can void a wash.")
+  }
+
+  const [job] = await db
+    .select()
+    .from(washJobs)
+    .where(
+      and(eq(washJobs.id, parsed.data.washJobId), eq(washJobs.carWashId, carWashId))
+    )
+    .limit(1)
+
+  if (!job) return fail("Wash not found.")
+  if (job.status === "VOIDED") return fail("This wash is already voided.")
+
+  await db
+    .update(washJobs)
+    .set({
+      status: parsed.data.status,
+      completedAt:
+        parsed.data.status === "DONE" || parsed.data.status === "VOIDED"
+          ? new Date()
+          : null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(washJobs.id, job.id), eq(washJobs.carWashId, carWashId)))
+
+  refreshOps()
+  return ok(undefined)
+}
+
+export async function updatePaymentStatus(input: unknown) {
+  const { carWashId } = await requireCarWashSession()
+  const parsed = z
+    .object({
+      washJobId: z.string().min(1),
+      paymentStatus: z.enum(PAYMENT_STATUSES),
+    })
+    .safeParse(input)
+
+  if (!parsed.success) return fail("Could not update payment status.")
+
+  const [job] = await db
+    .select()
+    .from(washJobs)
+    .where(
+      and(eq(washJobs.id, parsed.data.washJobId), eq(washJobs.carWashId, carWashId))
+    )
+    .limit(1)
+
+  if (!job) return fail("Wash not found.")
+  if (job.status === "VOIDED") return fail("Voided washes cannot be updated.")
+
+  await db
+    .update(washJobs)
+    .set({
+      paymentStatus: parsed.data.paymentStatus,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(washJobs.id, job.id), eq(washJobs.carWashId, carWashId)))
+
+  refreshOps()
+  return ok(undefined)
+}

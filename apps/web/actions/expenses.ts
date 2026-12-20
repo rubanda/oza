@@ -1,0 +1,63 @@
+"use server"
+
+import { and, eq } from "drizzle-orm"
+import { revalidatePath } from "next/cache"
+import { z } from "zod"
+
+import { db } from "@/db"
+import { expenses, workers } from "@/db/schema"
+import { fail, ok } from "@/lib/action-result"
+import { EXPENSE_TYPES } from "@/lib/constants"
+import { kigaliToday } from "@/lib/dates"
+import { createId } from "@/lib/ids"
+import { requireCarWashSession } from "@/lib/session"
+
+const expenseSchema = z.object({
+  type: z.enum(EXPENSE_TYPES),
+  amount: z.number().int().positive(),
+  workerId: z.string().optional(),
+  note: z.string().trim().max(200).default(""),
+  occurredOn: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+})
+
+export async function createExpense(input: unknown) {
+  const { carWashId, user } = await requireCarWashSession()
+  const parsed = expenseSchema.safeParse(input)
+  if (!parsed.success) return fail("Check the expense details and try again.")
+
+  if (parsed.data.type === "ADVANCE" && !parsed.data.workerId) {
+    return fail("Choose the worker who received this advance.")
+  }
+
+  if (parsed.data.workerId) {
+    const [worker] = await db
+      .select()
+      .from(workers)
+      .where(
+        and(
+          eq(workers.id, parsed.data.workerId),
+          eq(workers.carWashId, carWashId)
+        )
+      )
+      .limit(1)
+    if (!worker) return fail("Worker not found.")
+  }
+
+  await db.insert(expenses).values({
+    id: createId(),
+    carWashId,
+    type: parsed.data.type,
+    amount: parsed.data.amount,
+    workerId: parsed.data.workerId,
+    note: parsed.data.note,
+    occurredOn: parsed.data.occurredOn ?? kigaliToday(),
+    createdByUserId: user.id,
+  })
+
+  revalidatePath("/dashboard/report")
+  revalidatePath("/dashboard/workers")
+  return ok(undefined)
+}

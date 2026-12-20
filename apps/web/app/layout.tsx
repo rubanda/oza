@@ -1,17 +1,28 @@
-import { Geist, Geist_Mono, DM_Sans, Outfit } from "next/font/google"
+import { DM_Sans, Geist_Mono, Outfit } from "next/font/google"
 
 import "@workspace/ui/globals.css"
-import { ThemeProvider } from "@/components/theme-provider"
-import { cn } from "@workspace/ui/lib/utils";
+import { cn } from "@workspace/ui/lib/utils"
 
-const outfitHeading = Outfit({subsets:['latin'],variable:'--font-heading'});
+import { RegisterServiceWorker } from "@/components/register-sw"
 
-const dmSans = DM_Sans({subsets:['latin'],variable:'--font-sans'})
-
+const outfitHeading = Outfit({ subsets: ["latin"], variable: "--font-heading" })
+const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-sans" })
 const fontMono = Geist_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
 })
+
+export const metadata = {
+  title: "Oza",
+  description: "Mobile-first car wash management for Rwanda",
+  applicationName: "Oza",
+}
+
+export const viewport = {
+  themeColor: "#f7f7f7",
+  width: "device-width",
+  initialScale: 1,
+}
 
 export default function RootLayout({
   children,
@@ -21,11 +32,17 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      suppressHydrationWarning
-      className={cn("antialiased", fontMono.variable, "font-sans", dmSans.variable, outfitHeading.variable)}
+      className={cn(
+        "antialiased",
+        fontMono.variable,
+        "font-sans",
+        dmSans.variable,
+        outfitHeading.variable
+      )}
     >
-      <body>
-        <ThemeProvider>{children}</ThemeProvider>
+      <body className="min-h-svh bg-background text-foreground">
+        <RegisterServiceWorker />
+        {children}
       </body>
     </html>
   )
