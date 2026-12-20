@@ -9,6 +9,7 @@ import { expenses, washJobs, washWorkers } from "@/db/schema"
 import { fail, ok } from "@/lib/action-result"
 import { kigaliDayRange, kigaliToday } from "@/lib/dates"
 import { requireCarWashSession } from "@/lib/session"
+import { isWashRemitted } from "@/lib/wash"
 
 export async function settleWorker(input: unknown) {
   const { carWashId } = await requireCarWashSession()
@@ -89,7 +90,41 @@ export async function settleWorker(input: unknown) {
       .where(and(eq(expenses.id, advance.id), eq(expenses.carWashId, carWashId)))
   }
 
+  if (dayJobIds.length > 0) {
+    const remaining = await db
+      .select()
+      .from(washWorkers)
+      .where(
+        and(
+          eq(washWorkers.carWashId, carWashId),
+          inArray(washWorkers.washJobId, dayJobIds)
+        )
+      )
+
+    const now = new Date()
+    for (const job of jobs) {
+      if (!dayJobIds.includes(job.id)) continue
+      if (job.settlementMode !== "OWNER_CUT") continue
+      if (isWashRemitted(job)) continue
+      const jobAssignments = remaining.filter(
+        (assignment) => assignment.washJobId === job.id
+      )
+      if (
+        jobAssignments.length > 0 &&
+        jobAssignments.every(
+          (assignment) => assignment.settlementStatus === "DEDUCTED"
+        )
+      ) {
+        await db
+          .update(washJobs)
+          .set({ remittedAt: now, updatedAt: now })
+          .where(and(eq(washJobs.id, job.id), eq(washJobs.carWashId, carWashId)))
+      }
+    }
+  }
+
   revalidatePath("/dashboard/workers")
+  revalidatePath("/dashboard/queue")
   revalidatePath("/dashboard/report")
   return ok(undefined)
 }

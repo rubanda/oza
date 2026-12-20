@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { AlertTriangle, ChevronRight } from "lucide-react"
 
 export function EquipmentAlert({
   items,
@@ -12,14 +13,21 @@ export function EquipmentAlert({
   return (
     <Link
       href="/dashboard/equipment"
-      className="flex min-h-12 items-center justify-between gap-3 bg-foreground px-3 py-3 text-sm text-background"
+      className="flex min-h-12 items-center gap-3 bg-card px-3 py-3 text-sm dark:bg-secondary"
     >
-      <span>
+      <AlertTriangle
+        className="size-4 shrink-0 text-[#c2410c] dark:text-amber-400"
+        aria-hidden="true"
+      />
+      <span className="min-w-0 flex-1">
         {items.length === 1
-          ? `${names} is out of service.`
-          : `${items.length} items out of service: ${names}.`}
+          ? `${names} is out of service`
+          : `${items.length} items out of service: ${names}`}
       </span>
-      <span aria-hidden="true">›</span>
+      <ChevronRight
+        className="size-4 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
     </Link>
   )
 }

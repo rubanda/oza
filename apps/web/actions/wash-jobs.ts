@@ -245,11 +245,62 @@ export async function updatePaymentStatus(input: unknown) {
   if (!job) return fail("Wash not found.")
   if (job.status === "VOIDED") return fail("Voided washes cannot be updated.")
 
+  const now = new Date()
+  await db
+    .update(washJobs)
+    .set(
+      parsed.data.paymentStatus === "REMITTED"
+        ? {
+            remittedAt: job.remittedAt ?? now,
+            updatedAt: now,
+          }
+        : {
+            paymentStatus: parsed.data.paymentStatus,
+            remittedAt:
+              job.paymentStatus === "REMITTED"
+                ? (job.remittedAt ?? now)
+                : job.remittedAt,
+            updatedAt: now,
+          }
+    )
+    .where(and(eq(washJobs.id, job.id), eq(washJobs.carWashId, carWashId)))
+
+  refreshOps()
+  return ok(undefined)
+}
+
+export async function updateRemittance(input: unknown) {
+  const { carWashId } = await requireCarWashSession()
+  const parsed = z
+    .object({
+      washJobId: z.string().min(1),
+      remitted: z.boolean(),
+    })
+    .safeParse(input)
+
+  if (!parsed.success) return fail("Could not update remittance.")
+
+  const [job] = await db
+    .select()
+    .from(washJobs)
+    .where(
+      and(eq(washJobs.id, parsed.data.washJobId), eq(washJobs.carWashId, carWashId))
+    )
+    .limit(1)
+
+  if (!job) return fail("Wash not found.")
+  if (job.status === "VOIDED") return fail("Voided washes cannot be updated.")
+
+  const now = new Date()
   await db
     .update(washJobs)
     .set({
-      paymentStatus: parsed.data.paymentStatus,
-      updatedAt: new Date(),
+      remittedAt: parsed.data.remitted ? (job.remittedAt ?? now) : null,
+      paymentStatus:
+        !parsed.data.remitted && job.paymentStatus === "REMITTED"
+          ? "UNPAID"
+          : job.paymentStatus,
+      updatedAt: now,
     })
     .where(and(eq(washJobs.id, job.id), eq(washJobs.carWashId, carWashId)))
 

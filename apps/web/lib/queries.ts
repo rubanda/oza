@@ -12,6 +12,7 @@ import {
   workers,
 } from "@/db/schema"
 import { kigaliDayRange, kigaliPeriodRange, kigaliToday } from "@/lib/dates"
+import { isWashRemitted } from "@/lib/wash"
 
 export async function getActiveEquipment(carWashId: string) {
   return db
@@ -248,6 +249,7 @@ export async function getQueueJobs(carWashId: string) {
     ...job,
     startedAt: job.startedAt.toISOString(),
     completedAt: job.completedAt?.toISOString() ?? null,
+    remittedAt: job.remittedAt?.toISOString() ?? null,
     workers: assignments.filter((assignment) => assignment.washJobId === job.id),
   }))
 }
@@ -310,11 +312,13 @@ export async function getWorkerDayBreakdown(carWashId: string, date = kigaliToda
       0
     )
 
-    const remittanceOwed = workerJobs.reduce((sum, job) => {
-      if (job.settlementMode !== "OWNER_CUT") return sum
-      if (job.paymentStatus === "REMITTED") return sum
+    const remittanceOwed = workerAssignments.reduce((sum, assignment) => {
+      const job = jobs.find((item) => item.id === assignment.washJobId)
+      if (!job || job.settlementMode !== "OWNER_CUT") return sum
+      if (isWashRemitted(job)) return sum
+      if (assignment.settlementStatus === "DEDUCTED") return sum
       const teamSize = assignments.filter(
-        (assignment) => assignment.washJobId === job.id
+        (item) => item.washJobId === job.id
       ).length
       return sum + Math.round(job.ownerExpectedCut / Math.max(teamSize, 1))
     }, 0)
@@ -411,7 +415,7 @@ export async function getDailyReport(
   const pendingRemittances = jobs
     .filter(
       (job) =>
-        job.settlementMode === "OWNER_CUT" && job.paymentStatus !== "REMITTED"
+        job.settlementMode === "OWNER_CUT" && !isWashRemitted(job)
     )
     .reduce((sum, job) => sum + job.ownerExpectedCut, 0)
   const expenseTotal = periodExpenses.reduce(
@@ -435,7 +439,7 @@ export async function getDailyReport(
       return sum
     }
 
-    if (job.paymentStatus === "REMITTED") {
+    if (isWashRemitted(job)) {
       return sum + job.ownerExpectedCut
     }
     return sum

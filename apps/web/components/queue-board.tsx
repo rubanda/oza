@@ -1,18 +1,35 @@
 "use client"
 
 import { useMemo, useOptimistic, useState, useTransition } from "react"
+import { useRouter } from "next/navigation"
 
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 
-import { updatePaymentStatus, updateWashStatus } from "@/actions/wash-jobs"
+import {
+  updatePaymentStatus,
+  updateRemittance,
+  updateWashStatus,
+} from "@/actions/wash-jobs"
+import { BottomSheet } from "@/components/bottom-sheet"
 import { EquipmentAlert } from "@/components/equipment-alert"
-import { PageHeader } from "@/components/site-format"
-import { Badge } from "@/components/ui/field"
-import { PAYMENT_LABELS, SETTLEMENT_LABELS } from "@/lib/constants"
 import { elapsedLabel } from "@/lib/dates"
 import { formatRwf } from "@/lib/money"
 import { formatPlate } from "@/lib/plate"
+import {
+  fullWorkerNames,
+  isWashRemitted,
+  shortWorkerNames,
+  washPaymentLine,
+} from "@/lib/wash"
+
+type PaymentStatus =
+  | "UNPAID"
+  | "CASH"
+  | "MOMO"
+  | "AIRTEL_MONEY"
+  | "CREDIT"
+  | "REMITTED"
 
 type QueueJob = {
   id: string
@@ -22,18 +39,32 @@ type QueueJob = {
   ownerExpectedCut: number
   settlementMode: "OWNER_CUT" | "PAY_AT_COUNTER"
   status: "IN_PROGRESS" | "DONE" | "VOIDED"
-  paymentStatus:
-    | "UNPAID"
-    | "CASH"
-    | "MOMO"
-    | "AIRTEL_MONEY"
-    | "CREDIT"
-    | "REMITTED"
+  paymentStatus: PaymentStatus
+  remittedAt: string | null
   startedAt: string
   workers: { workerName: string; shareAmount: number }[]
 }
 
-type Filter = "active" | "pending" | "done" | "all"
+type Filter = "active" | "unpaid" | "done" | "all"
+type CollectablePayment = "UNPAID" | "CASH" | "MOMO" | "AIRTEL_MONEY"
+
+const PAYMENT_OPTIONS: { value: CollectablePayment; label: string }[] = [
+  { value: "UNPAID", label: "Unpaid" },
+  { value: "CASH", label: "Cash" },
+  { value: "MOMO", label: "MoMo" },
+  { value: "AIRTEL_MONEY", label: "Airtel" },
+]
+
+function isUnpaid(job: QueueJob) {
+  return job.paymentStatus === "UNPAID" || job.paymentStatus === "CREDIT"
+}
+
+function matchesFilter(job: QueueJob, filter: Filter) {
+  if (filter === "active") return job.status === "IN_PROGRESS"
+  if (filter === "done") return job.status === "DONE"
+  if (filter === "unpaid") return job.status !== "VOIDED" && isUnpaid(job)
+  return true
+}
 
 export function QueueBoard({
   jobs,
@@ -44,7 +75,9 @@ export function QueueBoard({
   isOwner: boolean
   outOfService?: { id: string; name: string }[]
 }) {
+  const router = useRouter()
   const [filter, setFilter] = useState<Filter>("active")
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [, startTransition] = useTransition()
   const [optimisticJobs, setOptimisticJobs] = useOptimistic(
@@ -53,31 +86,25 @@ export function QueueBoard({
       current.map((job) => (job.id === update.id ? { ...job, ...update } : job))
   )
 
-  const visible = useMemo(() => {
-    return optimisticJobs.filter((job) => {
-      if (filter === "active") {
-        return (
-          job.status === "IN_PROGRESS" ||
-          (job.status === "DONE" &&
-            (job.paymentStatus === "UNPAID" ||
-              job.paymentStatus === "CREDIT" ||
-              (job.settlementMode === "OWNER_CUT" &&
-                job.paymentStatus !== "REMITTED")))
-        )
-      }
-      if (filter === "done") return job.status === "DONE"
-      if (filter === "pending") {
-        return (
-          job.status !== "VOIDED" &&
-          (job.paymentStatus === "UNPAID" ||
-            job.paymentStatus === "CREDIT" ||
-            (job.settlementMode === "OWNER_CUT" &&
-              job.paymentStatus !== "REMITTED"))
-        )
-      }
-      return true
-    })
-  }, [filter, optimisticJobs])
+  const counts = useMemo(
+    () => ({
+      active: optimisticJobs.filter((job) => matchesFilter(job, "active")).length,
+      unpaid: optimisticJobs.filter((job) => matchesFilter(job, "unpaid")).length,
+      done: optimisticJobs.filter((job) => matchesFilter(job, "done")).length,
+      all: optimisticJobs.length,
+    }),
+    [optimisticJobs]
+  )
+
+  const visible = useMemo(
+    () => optimisticJobs.filter((job) => matchesFilter(job, filter)),
+    [filter, optimisticJobs]
+  )
+
+  const selected =
+    optimisticJobs.find((job) => job.id === selectedId) ??
+    jobs.find((job) => job.id === selectedId) ??
+    null
 
   function run(
     id: string,
@@ -88,41 +115,48 @@ export function QueueBoard({
     startTransition(async () => {
       setOptimisticJobs({ id, ...patch })
       const result = await action()
-      if (!result.ok) setError(result.error ?? "Update failed.")
+      if (!result.ok) {
+        setError(result.error ?? "Update failed.")
+        return
+      }
+      router.refresh()
     })
   }
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <PageHeader
-        label="Payments"
-        title="Queue"
-        description="Today's washes, payments, and remittances."
-      />
+    <div className="mx-auto flex max-w-3xl flex-col gap-5">
+      <div>
+        <h1 className="text-[1.75rem] leading-9 font-medium tracking-tight sm:text-[2rem] sm:leading-10">
+          Queue
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Today&apos;s washes, payments, and remittances.
+        </p>
+      </div>
 
       <EquipmentAlert items={outOfService} />
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-4 gap-1 bg-muted p-1">
         {(
           [
-            ["active", "Active"],
-            ["pending", "Unpaid"],
-            ["done", "Done"],
-            ["all", "All today"],
+            ["active", "Active", counts.active],
+            ["unpaid", "Unpaid", counts.unpaid],
+            ["done", "Done", counts.done],
+            ["all", "All", counts.all],
           ] as const
-        ).map(([value, label]) => (
+        ).map(([value, label, count]) => (
           <button
             key={value}
             type="button"
             onClick={() => setFilter(value)}
             className={cn(
-              "min-h-12 px-3 text-sm font-medium",
+              "min-h-11 px-1 text-sm font-medium",
               filter === value
-                ? "bg-primary text-primary-foreground"
-                : "bg-secondary text-foreground hover:bg-muted"
+                ? "bg-card text-foreground dark:bg-background"
+                : "text-muted-foreground"
             )}
           >
-            {label}
+            {label} ({count})
           </button>
         ))}
       </div>
@@ -131,127 +165,299 @@ export function QueueBoard({
 
       {visible.length === 0 ? (
         <p className="text-sm text-muted-foreground">No washes in this view.</p>
-      ) : null}
+      ) : (
+        <div className="overflow-hidden bg-card dark:bg-secondary">
+          {visible.map((job, index) => {
+            const unpaid = isUnpaid(job)
+            return (
+              <div
+                key={job.id}
+                className={cn(
+                  "flex items-center gap-3 px-4 py-3",
+                  index > 0 ? "border-t border-border" : ""
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(job.id)}
+                  className="flex min-h-12 min-w-0 flex-1 items-center justify-between gap-3 text-left"
+                >
+                  <span className="min-w-0">
+                    <span className="block text-base font-semibold tracking-wide">
+                      {formatPlate(job.plate)}
+                    </span>
+                    <span className="mt-0.5 block truncate text-sm text-muted-foreground">
+                      {job.categoryName} · {shortWorkerNames(job.workers)} ·{" "}
+                      {elapsedLabel(job.startedAt)}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <span className="block text-sm font-medium">
+                      {formatRwf(job.chargedAmount)}
+                    </span>
+                    <span
+                      className={cn(
+                        "mt-0.5 block text-sm",
+                        unpaid && job.status !== "VOIDED"
+                          ? "font-medium text-[#c2410c] dark:text-amber-400"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      {washPaymentLine(job)}
+                    </span>
+                  </span>
+                </button>
+                {job.status === "IN_PROGRESS" ? (
+                  <button
+                    type="button"
+                    className="inline-flex min-h-11 shrink-0 items-center bg-primary px-3 text-sm font-medium text-primary-foreground"
+                    onClick={() =>
+                      run(job.id, { status: "DONE" }, () =>
+                        updateWashStatus({ washJobId: job.id, status: "DONE" })
+                      )
+                    }
+                  >
+                    Done
+                  </button>
+                ) : null}
+              </div>
+            )
+          })}
+        </div>
+      )}
 
-      {visible.map((job) => (
-        <div
-          key={job.id}
-          className="grid gap-3 bg-card p-4"
-        >
+      <WashDetailSheet
+        job={selected}
+        isOwner={isOwner}
+        onClose={() => setSelectedId(null)}
+        onRun={run}
+      />
+    </div>
+  )
+}
+
+function WashDetailSheet({
+  job,
+  isOwner,
+  onClose,
+  onRun,
+}: {
+  job: QueueJob | null
+  isOwner: boolean
+  onClose: () => void
+  onRun: (
+    id: string,
+    patch: Partial<QueueJob>,
+    action: () => Promise<{ ok: boolean; error?: string }>
+  ) => void
+}) {
+  const remitted = job ? isWashRemitted(job) : false
+  const selectedPayment =
+    job?.paymentStatus === "REMITTED" ? null : job?.paymentStatus
+  const canEdit = job != null && job.status !== "VOIDED"
+  const showRemittance = job?.settlementMode === "OWNER_CUT"
+
+  return (
+    <BottomSheet
+      open={job != null}
+      title={job ? formatPlate(job.plate) : "Wash"}
+      hideHeader
+      onClose={onClose}
+      footer={
+        job ? (
+          <div className="grid gap-2">
+            {job.status === "IN_PROGRESS" ? (
+              <Button
+                type="button"
+                className="min-h-12 w-full text-base"
+                onClick={() =>
+                  onRun(job.id, { status: "DONE" }, () =>
+                    updateWashStatus({ washJobId: job.id, status: "DONE" })
+                  )
+                }
+              >
+                Mark wash done
+              </Button>
+            ) : null}
+            {job.status === "DONE" ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-12 w-full text-base"
+                onClick={() =>
+                  onRun(
+                    job.id,
+                    { status: "IN_PROGRESS" },
+                    () =>
+                      updateWashStatus({
+                        washJobId: job.id,
+                        status: "IN_PROGRESS",
+                      })
+                  )
+                }
+              >
+                Reopen wash
+              </Button>
+            ) : null}
+            {isOwner && job.status !== "VOIDED" ? (
+              <button
+                type="button"
+                className="min-h-12 w-full text-sm font-medium text-[#b42318] dark:text-red-400"
+                onClick={() => {
+                  onRun(job.id, { status: "VOIDED" }, () =>
+                    updateWashStatus({ washJobId: job.id, status: "VOIDED" })
+                  )
+                  onClose()
+                }}
+              >
+                Void wash
+              </button>
+            ) : null}
+          </div>
+        ) : null
+      }
+    >
+      {job ? (
+        <div className="grid gap-5">
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-lg font-semibold tracking-wide">
+            <div className="min-w-0">
+              <p className="text-2xl font-semibold tracking-wide">
                 {formatPlate(job.plate)}
               </p>
-              <p className="text-sm text-muted-foreground">
-                {job.categoryName} · {elapsedLabel(job.startedAt)}
+              <p className="mt-1 text-sm text-muted-foreground">
+                {job.categoryName} · {fullWorkerNames(job.workers)} ·{" "}
+                {elapsedLabel(job.startedAt)}
               </p>
             </div>
-            <div className="flex flex-col items-end gap-1">
-              <Badge tone={job.status === "IN_PROGRESS" ? "accent" : "muted"}>
-                {job.status === "IN_PROGRESS"
-                  ? "Washing"
-                  : job.status === "DONE"
-                    ? "Done"
-                    : "Voided"}
-              </Badge>
-              <Badge>{PAYMENT_LABELS[job.paymentStatus]}</Badge>
+            <span
+              className={cn(
+                "inline-flex min-h-7 items-center px-2.5 text-xs font-medium",
+                job.status === "IN_PROGRESS"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-secondary text-secondary-foreground"
+              )}
+            >
+              {job.status === "IN_PROGRESS"
+                ? "Washing"
+                : job.status === "DONE"
+                  ? "Done"
+                  : "Voided"}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 overflow-hidden bg-muted">
+            <div className="px-3 py-3">
+              <p className="text-sm text-muted-foreground">Charged</p>
+              <p className="mt-0.5 font-medium">{formatRwf(job.chargedAmount)}</p>
+            </div>
+            <div className="border-l border-border px-3 py-3">
+              <p className="text-sm text-muted-foreground">
+                {showRemittance ? "Owner's cut" : "Settlement"}
+              </p>
+              <p className="mt-0.5 font-medium">
+                {showRemittance
+                  ? formatRwf(job.ownerExpectedCut)
+                  : "Pay at counter"}
+              </p>
             </div>
           </div>
-          <p className="text-sm text-muted-foreground">
-            {job.workers.map((worker) => worker.workerName).join(", ") ||
-              "No workers"}
-          </p>
-          <div className="flex flex-wrap gap-2 text-sm">
-            <span>{SETTLEMENT_LABELS[job.settlementMode]}</span>
-            <span>Charged {formatRwf(job.chargedAmount)}</span>
-            <span>Owner {formatRwf(job.ownerExpectedCut)}</span>
+
+          <div className="grid gap-2">
+            <p className="text-sm text-muted-foreground">Payment</p>
+            <div className="grid grid-cols-4 gap-1 bg-muted p-1">
+              {PAYMENT_OPTIONS.map((option) => {
+                const selected = selectedPayment === option.value
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    disabled={!canEdit}
+                    aria-pressed={selected}
+                    onClick={() =>
+                      onRun(
+                        job.id,
+                        {
+                          paymentStatus: option.value,
+                          remittedAt:
+                            job.paymentStatus === "REMITTED"
+                              ? (job.remittedAt ?? new Date().toISOString())
+                              : job.remittedAt,
+                        },
+                        () =>
+                          updatePaymentStatus({
+                            washJobId: job.id,
+                            paymentStatus: option.value,
+                          })
+                      )
+                    }
+                    className={cn(
+                      "min-h-11 px-1 text-sm font-medium disabled:opacity-50",
+                      selected
+                        ? "bg-card text-foreground dark:bg-background"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                )
+              })}
+            </div>
+            {job.paymentStatus === "CREDIT" ? (
+              <p className="text-sm text-muted-foreground">
+                This wash is marked as credit.
+              </p>
+            ) : null}
           </div>
-          {job.status !== "VOIDED" ? (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {job.status === "IN_PROGRESS" ? (
-                <Button
-                  type="button"
-                  className="min-h-12"
-                  onClick={() =>
-                    run(job.id, { status: "DONE" }, () =>
-                      updateWashStatus({ washJobId: job.id, status: "DONE" })
-                    )
-                  }
-                >
-                  Mark done
-                </Button>
-              ) : null}
-              {job.paymentStatus === "UNPAID" || job.paymentStatus === "CREDIT" ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className="min-h-12"
-                    onClick={() =>
-                      run(job.id, { paymentStatus: "CASH" }, () =>
-                        updatePaymentStatus({
-                          washJobId: job.id,
-                          paymentStatus: "CASH",
-                        })
-                      )
-                    }
-                  >
-                    Cash
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className="min-h-12"
-                    onClick={() =>
-                      run(job.id, { paymentStatus: "MOMO" }, () =>
-                        updatePaymentStatus({
-                          washJobId: job.id,
-                          paymentStatus: "MOMO",
-                        })
-                      )
-                    }
-                  >
-                    MoMo
-                  </Button>
-                </>
-              ) : null}
-              {job.settlementMode === "OWNER_CUT" &&
-              job.paymentStatus !== "REMITTED" ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-12"
-                  onClick={() =>
-                    run(job.id, { paymentStatus: "REMITTED" }, () =>
-                      updatePaymentStatus({
+
+          {showRemittance ? (
+            <div className="flex items-center justify-between gap-3 bg-muted px-3 py-3">
+              <div>
+                <p className="font-medium">Owner cut remitted</p>
+                <p className="text-sm text-muted-foreground">
+                  {formatRwf(job.ownerExpectedCut)}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={remitted}
+                disabled={!canEdit}
+                onClick={() =>
+                  onRun(
+                    job.id,
+                    {
+                      remittedAt: remitted ? null : new Date().toISOString(),
+                      paymentStatus:
+                        remitted && job.paymentStatus === "REMITTED"
+                          ? "UNPAID"
+                          : job.paymentStatus,
+                    },
+                    () =>
+                      updateRemittance({
                         washJobId: job.id,
-                        paymentStatus: "REMITTED",
+                        remitted: !remitted,
                       })
-                    )
-                  }
-                >
-                  Remitted
-                </Button>
-              ) : null}
-              {isOwner ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-12"
-                  onClick={() =>
-                    run(job.id, { status: "VOIDED" }, () =>
-                      updateWashStatus({ washJobId: job.id, status: "VOIDED" })
-                    )
-                  }
-                >
-                  Void
-                </Button>
-              ) : null}
+                  )
+                }
+                className={cn(
+                  "relative h-8 w-14 shrink-0 disabled:opacity-50",
+                  remitted ? "bg-primary" : "bg-border"
+                )}
+              >
+                <span
+                  className={cn(
+                    "absolute top-1 left-1 size-6 transition-transform duration-150",
+                    remitted
+                      ? "translate-x-6 bg-primary-foreground"
+                      : "translate-x-0 bg-foreground"
+                  )}
+                />
+                <span className="sr-only">Owner cut remitted</span>
+              </button>
             </div>
           ) : null}
         </div>
-      ))}
-    </div>
+      ) : null}
+    </BottomSheet>
   )
 }

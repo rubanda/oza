@@ -1,5 +1,9 @@
+export function formatAmount(amount: number) {
+  return new Intl.NumberFormat("en-RW").format(amount)
+}
+
 export function formatRwf(amount: number) {
-  return `${new Intl.NumberFormat("en-RW").format(amount)} RWF`
+  return `${formatAmount(amount)} RWF`
 }
 
 export function parseRwfInput(value: string) {
