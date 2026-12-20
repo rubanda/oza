@@ -6,6 +6,7 @@ import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { updatePaymentStatus, updateWashStatus } from "@/actions/wash-jobs"
+import { EquipmentAlert } from "@/components/equipment-alert"
 import { PageHeader } from "@/components/site-format"
 import { Badge } from "@/components/ui/field"
 import { PAYMENT_LABELS, SETTLEMENT_LABELS } from "@/lib/constants"
@@ -37,9 +38,11 @@ type Filter = "active" | "pending" | "done" | "all"
 export function QueueBoard({
   jobs,
   isOwner,
+  outOfService = [],
 }: {
   jobs: QueueJob[]
   isOwner: boolean
+  outOfService?: { id: string; name: string }[]
 }) {
   const [filter, setFilter] = useState<Filter>("active")
   const [error, setError] = useState<string | null>(null)
@@ -96,6 +99,8 @@ export function QueueBoard({
         title="Queue"
         description="Today's washes, payments, and remittances."
       />
+
+      <EquipmentAlert items={outOfService} />
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {(

@@ -7,6 +7,7 @@ import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { createWashJob, searchVehiclesByPlate } from "@/actions/wash-jobs"
+import { EquipmentAlert } from "@/components/equipment-alert"
 import { PageHeader } from "@/components/site-format"
 import { Input, Label } from "@/components/ui/field"
 import { SETTLEMENT_LABELS } from "@/lib/constants"
@@ -49,10 +50,12 @@ export function NewWashForm({
   categories,
   workers,
   defaultSettlementMode,
+  outOfService = [],
 }: {
   categories: Category[]
   workers: Worker[]
   defaultSettlementMode: "OWNER_CUT" | "PAY_AT_COUNTER"
+  outOfService?: { id: string; name: string }[]
 }) {
   const router = useRouter()
   const [plate, setPlate] = useState("")
@@ -196,6 +199,8 @@ export function NewWashForm({
         title="New wash"
         description="Log a car in a few taps. Returning plates fill themselves in."
       />
+
+      <EquipmentAlert items={outOfService} />
 
       {error ? (
         <p className="bg-card px-3 py-3 text-sm font-medium dark:bg-secondary">{error}</p>

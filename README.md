@@ -43,7 +43,7 @@ Open [http://localhost:3000](http://localhost:3000) for the marketing site. The 
 - Email: `owner@oza.rw`
 - Password: `OzaPilot2026!`
 
-The seed creates **Oza Pilot Kigali**, three workers, and Small Car / SUV / Big Truck categories.
+The seed creates **Oza Pilot Kigali**, three workers, Small Car / SUV / Big Truck categories, and a standard equipment kit. Existing car washes can add that kit from the Equipment page.
 
 ## Scripts
 

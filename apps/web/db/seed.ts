@@ -5,12 +5,14 @@ import { eq } from "drizzle-orm"
 import { db } from "./index"
 import {
   carWashes,
+  equipment,
   user,
   vehicleCategories,
   workers,
 } from "./schema"
 import { auth } from "../lib/auth"
 import { DEFAULT_CATEGORIES } from "../lib/constants"
+import { defaultEquipmentRows } from "../lib/equipment"
 import { createId } from "../lib/ids"
 
 const OWNER_EMAIL = "owner@oza.rw"
@@ -89,6 +91,8 @@ async function seed() {
       ...category,
     }))
   )
+
+  await db.insert(equipment).values(defaultEquipmentRows(carWashId))
 
   console.log("Seeded Oza Pilot Kigali")
   console.log(`Owner login: ${OWNER_EMAIL} / ${OWNER_PASSWORD}`)
