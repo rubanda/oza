@@ -3,6 +3,7 @@ import Link from "next/link"
 import { DashboardNav } from "@/components/dashboard-nav"
 import { OzaLogo } from "@/components/oza-logo"
 import { SignOutButton } from "@/components/sign-out-button"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { getCarWash } from "@/lib/queries"
 import { requireCarWashSession } from "@/lib/session"
 
@@ -29,6 +30,7 @@ export default async function DashboardLayout({
             </p>
           </div>
           <div className="flex items-center gap-1">
+            <ThemeToggle />
             {isOwner ? (
               <Link
                 href="/dashboard/settings"

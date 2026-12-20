@@ -1,10 +1,14 @@
 import Link from "next/link"
 
 import { OzaLogo } from "@/components/oza-logo"
+import { ThemeToggle } from "@/components/theme-toggle"
 
 export default function NotFound() {
   return (
-    <main className="flex min-h-svh flex-col items-center justify-center gap-3 p-6 text-center">
+    <main className="relative flex min-h-svh flex-col items-center justify-center gap-3 p-6 text-center">
+      <div className="absolute top-3 right-3">
+        <ThemeToggle />
+      </div>
       <OzaLogo className="h-10" />
       <h1 className="text-xl font-medium">Page not found</h1>
       <p className="max-w-sm text-sm text-muted-foreground">

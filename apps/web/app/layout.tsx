@@ -1,13 +1,14 @@
-import type { Metadata } from "next"
-import { DM_Sans, Geist, Geist_Mono, Outfit } from "next/font/google"
+import type { Metadata, Viewport } from "next"
+import { DM_Sans, Geist_Mono, Outfit } from "next/font/google"
 
 import "@workspace/ui/globals.css"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { RegisterServiceWorker } from "@/components/register-sw"
+import { ThemeProvider } from "@/components/theme-provider"
+import { ThemeColorSync } from "@/components/theme-toggle"
 
 const outfitHeading = Outfit({ subsets: ["latin"], variable: "--font-heading" })
-const geistSans = Geist({ subsets: ["latin"], variable: "--font-marketing" })
 const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-sans" })
 const fontMono = Geist_Mono({
   subsets: ["latin"],
@@ -35,8 +36,11 @@ export const metadata: Metadata = {
   },
 }
 
-export const viewport = {
-  themeColor: "#f7f7f7",
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f7f7f7" },
+    { media: "(prefers-color-scheme: dark)", color: "#111111" },
+  ],
   width: "device-width",
   initialScale: 1,
 }
@@ -49,18 +53,21 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={cn(
         "antialiased",
         fontMono.variable,
         "font-sans",
         dmSans.variable,
-        outfitHeading.variable,
-        geistSans.variable
+        outfitHeading.variable
       )}
     >
       <body className="min-h-svh bg-background text-foreground">
-        <RegisterServiceWorker />
-        {children}
+        <ThemeProvider>
+          <ThemeColorSync />
+          <RegisterServiceWorker />
+          {children}
+        </ThemeProvider>
       </body>
     </html>
   )
