@@ -387,7 +387,7 @@ export function NewWashForm({
         </div>
       </Card>
 
-      <div className="fixed inset-x-0 bottom-16 z-30 border-t border-border bg-background/95 p-3 md:static md:border-0 md:bg-transparent md:p-0">
+      <div className="fixed inset-x-0 bottom-16 z-30 border-t border-border bg-background p-3 md:static md:border-0 md:bg-transparent md:p-0">
         <Button
           type="button"
           className="min-h-12 w-full text-base"

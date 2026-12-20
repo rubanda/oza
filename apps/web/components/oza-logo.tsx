@@ -10,22 +10,54 @@ const LOGO = {
 export function OzaLogo({
   className,
   priority = false,
-  tone = "light",
+  tone = "auto",
 }: {
   className?: string
   priority?: boolean
-  tone?: "light" | "dark"
+  tone?: "auto" | "light" | "dark" | "invert"
 }) {
-  const logo = LOGO[tone]
+  const frameClass = cn(
+    "inline-flex h-8 w-auto max-w-full shrink-0 items-center self-start",
+    className
+  )
+
+  if (tone === "light" || tone === "dark") {
+    const logo = LOGO[tone]
+    return (
+      <span className={frameClass}>
+        <Image
+          src={logo.src}
+          alt="Oza"
+          width={logo.width}
+          height={logo.height}
+          priority={priority}
+          className="h-full w-auto max-w-full object-contain"
+        />
+      </span>
+    )
+  }
+
+  const lightClass = tone === "invert" ? "hidden dark:block" : "dark:hidden"
+  const darkClass = tone === "invert" ? "dark:hidden" : "hidden dark:block"
 
   return (
-    <Image
-      src={logo.src}
-      alt="Oza"
-      width={logo.width}
-      height={logo.height}
-      priority={priority}
-      className={cn("h-8 w-auto max-w-full shrink-0 self-start object-contain", className)}
-    />
+    <span className={frameClass}>
+      <Image
+        src={LOGO.light.src}
+        alt="Oza"
+        width={LOGO.light.width}
+        height={LOGO.light.height}
+        priority={priority}
+        className={cn("h-full w-auto max-w-full object-contain", lightClass)}
+      />
+      <Image
+        src={LOGO.dark.src}
+        alt="Oza"
+        width={LOGO.dark.width}
+        height={LOGO.dark.height}
+        priority={priority}
+        className={cn("h-full w-auto max-w-full object-contain", darkClass)}
+      />
+    </span>
   )
 }

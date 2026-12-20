@@ -12,6 +12,7 @@ import {
   saveWorker,
   updateCarWash,
 } from "@/actions/settings"
+import { ThemePreference } from "@/components/theme-toggle"
 import { Badge, Card, Input, Label, Select } from "@/components/ui/field"
 import { SETTLEMENT_LABELS, SETTLEMENT_MODES } from "@/lib/constants"
 import { formatRwf } from "@/lib/money"
@@ -71,6 +72,16 @@ export function SettingsForms({
         </p>
       </div>
       {message ? <p className="text-sm">{message}</p> : null}
+
+      <Card>
+        <h2 className="text-lg font-medium">Appearance</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Use light mode, dark mode, or follow this device.
+        </p>
+        <div className="mt-4">
+          <ThemePreference />
+        </div>
+      </Card>
 
       <Card>
         <h2 className="text-lg font-medium">Car wash</h2>
