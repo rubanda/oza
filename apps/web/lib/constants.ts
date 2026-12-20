@@ -1,3 +1,5 @@
+export const MONTHLY_PRICE_RWF = 15000
+
 export const SETTLEMENT_MODES = ["OWNER_CUT", "PAY_AT_COUNTER"] as const
 export const PAYMENT_STATUSES = [
   "UNPAID",

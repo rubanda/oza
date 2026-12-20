@@ -1,6 +1,7 @@
 import Link from "next/link"
 
 import { DashboardNav } from "@/components/dashboard-nav"
+import { OzaLogo } from "@/components/oza-logo"
 import { SignOutButton } from "@/components/sign-out-button"
 import { getCarWash } from "@/lib/queries"
 import { requireCarWashSession } from "@/lib/session"
@@ -22,7 +23,7 @@ export default async function DashboardLayout({
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between border-b border-border bg-card px-4 md:px-6">
           <div>
-            <p className="font-heading text-lg font-semibold md:hidden">Oza</p>
+            <OzaLogo className="h-6 md:hidden" />
             <p className="hidden text-sm text-muted-foreground md:block">
               {carWash?.location || "Rwanda"}
             </p>

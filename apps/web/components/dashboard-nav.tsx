@@ -12,6 +12,8 @@ import {
 
 import { cn } from "@workspace/ui/lib/utils"
 
+import { OzaLogo } from "@/components/oza-logo"
+
 const links = [
   { href: "/dashboard/new", label: "New Wash", icon: PlusCircle },
   { href: "/dashboard/queue", label: "Queue", icon: ClipboardList },
@@ -32,9 +34,7 @@ export function DashboardNav({
     <>
       <aside className="sticky top-0 hidden h-svh w-64 shrink-0 border-r border-border bg-card md:flex md:flex-col">
         <div className="border-b border-border px-5 py-5">
-          <p className="font-heading text-2xl font-semibold tracking-tight">
-            Oza
-          </p>
+          <OzaLogo className="h-8" />
           <p className="mt-1 text-sm text-muted-foreground">{carWashName}</p>
         </div>
         <nav className="flex flex-1 flex-col gap-1 p-3">

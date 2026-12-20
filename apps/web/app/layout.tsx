@@ -1,3 +1,4 @@
+import type { Metadata } from "next"
 import { DM_Sans, Geist_Mono, Outfit } from "next/font/google"
 
 import "@workspace/ui/globals.css"
@@ -12,10 +13,24 @@ const fontMono = Geist_Mono({
   variable: "--font-mono",
 })
 
-export const metadata = {
-  title: "Oza",
+export const metadata: Metadata = {
+  title: {
+    default: "Oza",
+    template: "%s · Oza",
+  },
   description: "Mobile-first car wash management for Rwanda",
   applicationName: "Oza",
+  appleWebApp: {
+    capable: true,
+    title: "Oza",
+    statusBarStyle: "default",
+  },
+  openGraph: {
+    title: "Oza",
+    description: "Mobile-first car wash management for Rwanda",
+    siteName: "Oza",
+    type: "website",
+  },
 }
 
 export const viewport = {

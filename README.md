@@ -36,7 +36,7 @@ pnpm db:setup
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000) for the marketing site. The car wash plan is **15,000 RWF per month**. Sign in at `/login`.
 
 ### Seed login
 

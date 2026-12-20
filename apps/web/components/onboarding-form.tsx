@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { Button } from "@workspace/ui/components/button"
 
 import { completeOnboarding } from "@/actions/onboarding"
+import { OzaLogo } from "@/components/oza-logo"
 import { Card, Input, Label } from "@/components/ui/field"
 
 export function OnboardingForm() {
@@ -31,7 +32,7 @@ export function OnboardingForm() {
 
   return (
     <Card className="w-full max-w-md p-6">
-      <p className="font-heading text-3xl font-semibold">Oza</p>
+      <OzaLogo priority className="h-9" />
       <h1 className="mt-4 text-xl font-medium">Set up your car wash</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         We will add Small Car, SUV, and Big Truck categories so you can start

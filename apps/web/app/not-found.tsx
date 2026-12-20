@@ -1,18 +1,20 @@
 import Link from "next/link"
 
+import { OzaLogo } from "@/components/oza-logo"
+
 export default function NotFound() {
   return (
     <main className="flex min-h-svh flex-col items-center justify-center gap-3 p-6 text-center">
-      <p className="font-heading text-3xl font-semibold">Oza</p>
+      <OzaLogo className="h-10" />
       <h1 className="text-xl font-medium">Page not found</h1>
       <p className="max-w-sm text-sm text-muted-foreground">
-        Open the login page to enter the car wash dashboard.
+        The car wash dashboard and pricing page are linked from the home page.
       </p>
       <Link
-        href="/login"
+        href="/"
         className="inline-flex min-h-12 items-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground"
       >
-        Go to login
+        Back to Oza
       </Link>
     </main>
   )
