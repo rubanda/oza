@@ -9,7 +9,11 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
   const hasSession = SESSION_COOKIES.some((name) => request.cookies.get(name))
 
-  if (pathname.startsWith("/dashboard") || pathname.startsWith("/onboarding")) {
+  if (
+    pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/onboarding") ||
+    pathname.startsWith("/admin")
+  ) {
     if (!hasSession) {
       const loginUrl = new URL("/login", request.url)
       loginUrl.searchParams.set("from", pathname)
@@ -25,5 +29,12 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/onboarding", "/login", "/signup"],
+  matcher: [
+    "/dashboard/:path*",
+    "/onboarding",
+    "/admin",
+    "/admin/:path*",
+    "/login",
+    "/signup",
+  ],
 }

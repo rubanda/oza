@@ -50,6 +50,17 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           : "Start with an owner account. You can add workers next."}
       </p>
 
+      {mode === "login" ? (
+        <div className="mt-4 rounded-xl border border-border bg-muted px-3 py-3 text-sm">
+          <p className="font-medium">Pilot owner login</p>
+          <p className="mt-1 text-muted-foreground">
+            Email: owner@oza.rw
+            <br />
+            Password: OzaPilot2026!
+          </p>
+        </div>
+      ) : null}
+
       <form action={onSubmit} className="mt-6 flex flex-col gap-4">
         {mode === "signup" ? (
           <div className="flex flex-col gap-2">
@@ -65,6 +76,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             type="email"
             required
             autoComplete="email"
+            defaultValue={mode === "login" ? "owner@oza.rw" : undefined}
           />
         </div>
         <div className="flex flex-col gap-2">
@@ -76,6 +88,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             required
             minLength={8}
             autoComplete={mode === "login" ? "current-password" : "new-password"}
+            defaultValue={mode === "login" ? "OzaPilot2026!" : undefined}
           />
         </div>
         {error ? (
