@@ -16,8 +16,8 @@ Oza is a mobile-first car wash management system for Rwanda. Follow these rules 
 - Every business row belongs to a car wash. Queries and mutations must be scoped by `carWashId` from the authenticated session.
 - Never trust a client-supplied `carWashId`.
 - Roles: `OWNER` and `MANAGER`.
-- Destructive actions are **OWNER-only**: voiding a wash, deleting categories, deleting workers, and editing car wash settings.
-- Managers can log washes, update queue/payment status, settle workers, log expenses, and view operational reports.
+- Destructive actions are **OWNER-only**: voiding a wash, deleting categories, deleting workers, adding or removing equipment, and editing car wash settings.
+- Managers can log washes, update queue/payment status, settle workers, log expenses, update equipment status and readings, and view operational reports.
 - Net owner profit is visible to **OWNER** only.
 
 ## Domain rules
@@ -30,6 +30,8 @@ Oza is a mobile-first car wash management system for Rwanda. Follow these rules 
 - Payment statuses: `UNPAID`, `CASH`, `MOMO`, `AIRTEL_MONEY`, `CREDIT`, `REMITTED`.
 - Wash statuses: `IN_PROGRESS`, `DONE`, `VOIDED`.
 - Worker settlement statuses: `PENDING`, `PAID`, `DEDUCTED`.
+- Equipment statuses: `IN_SERVICE`, `OUT_OF_SERVICE`.
+- Equipment readings are stored as integers. Percent levels use `0`–`100`. Bar pressure is stored in tenths, so `3.2` bar is `32`.
 - "Today" and daily reports use the `Africa/Kigali` timezone.
 
 ## Design system

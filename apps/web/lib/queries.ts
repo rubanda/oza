@@ -3,6 +3,7 @@ import { and, desc, eq, gte, inArray, lte, ne } from "drizzle-orm"
 import { db } from "@/db"
 import {
   carWashes,
+  equipment,
   expenses,
   vehicleCategories,
   washJobs,
@@ -10,6 +11,48 @@ import {
   workers,
 } from "@/db/schema"
 import { kigaliDayRange, kigaliToday } from "@/lib/dates"
+
+export async function getActiveEquipment(carWashId: string) {
+  return db
+    .select()
+    .from(equipment)
+    .where(and(eq(equipment.carWashId, carWashId), eq(equipment.isActive, true)))
+    .orderBy(equipment.name)
+}
+
+export async function getEquipmentBoardData(carWashId: string) {
+  const items = await getActiveEquipment(carWashId)
+  const [anyItem] = await db
+    .select({ id: equipment.id })
+    .from(equipment)
+    .where(eq(equipment.carWashId, carWashId))
+    .limit(1)
+
+  return {
+    items: items.map((item) => ({
+      ...item,
+      updatedAt: item.updatedAt.toISOString(),
+    })),
+    hasAnyEquipment: Boolean(anyItem),
+  }
+}
+
+export async function getOutOfServiceEquipment(carWashId: string) {
+  return db
+    .select({
+      id: equipment.id,
+      name: equipment.name,
+    })
+    .from(equipment)
+    .where(
+      and(
+        eq(equipment.carWashId, carWashId),
+        eq(equipment.isActive, true),
+        eq(equipment.status, "OUT_OF_SERVICE")
+      )
+    )
+    .orderBy(equipment.name)
+}
 
 export async function getCarWash(carWashId: string) {
   const [carWash] = await db

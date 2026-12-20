@@ -1,10 +1,13 @@
 import { NewWashForm } from "@/components/new-wash-form"
-import { getNewWashPageData } from "@/lib/queries"
+import { getNewWashPageData, getOutOfServiceEquipment } from "@/lib/queries"
 import { requireCarWashSession } from "@/lib/session"
 
 export default async function NewWashPage() {
   const { carWashId } = await requireCarWashSession()
-  const data = await getNewWashPageData(carWashId)
+  const [data, outOfService] = await Promise.all([
+    getNewWashPageData(carWashId),
+    getOutOfServiceEquipment(carWashId),
+  ])
 
   if (!data.carWash) {
     return <p>Car wash not found.</p>
@@ -19,6 +22,7 @@ export default async function NewWashPage() {
       categories={data.categories}
       workers={data.workers}
       defaultSettlementMode={data.carWash.defaultSettlementMode}
+      outOfService={outOfService}
     />
   )
 }

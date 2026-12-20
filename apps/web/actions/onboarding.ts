@@ -5,9 +5,10 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { db } from "@/db"
-import { carWashes, user, vehicleCategories } from "@/db/schema"
+import { carWashes, equipment, user, vehicleCategories } from "@/db/schema"
 import { fail, ok } from "@/lib/action-result"
 import { DEFAULT_CATEGORIES } from "@/lib/constants"
+import { defaultEquipmentRows } from "@/lib/equipment"
 import { createId } from "@/lib/ids"
 import { requireSession } from "@/lib/session"
 
@@ -53,6 +54,8 @@ export async function completeOnboarding(input: unknown) {
         ...category,
       }))
     )
+
+    await tx.insert(equipment).values(defaultEquipmentRows(carWashId))
   })
 
   revalidatePath("/dashboard")

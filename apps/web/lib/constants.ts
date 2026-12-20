@@ -20,6 +20,7 @@ export const EXPENSE_TYPES = [
   "OTHER",
 ] as const
 export const COMMISSION_TYPES = ["DEFAULT", "PERCENT", "FIXED"] as const
+export const EQUIPMENT_STATUSES = ["IN_SERVICE", "OUT_OF_SERVICE"] as const
 
 export const SETTLEMENT_LABELS = {
   OWNER_CUT: "Owner's cut",
@@ -35,6 +36,11 @@ export const PAYMENT_LABELS = {
   REMITTED: "Remitted",
 } as const
 
+export const EQUIPMENT_STATUS_LABELS = {
+  IN_SERVICE: "In service",
+  OUT_OF_SERVICE: "Out of service",
+} as const
+
 export const EXPENSE_LABELS = {
   SOAP: "Soap",
   WATER: "Water",
@@ -44,6 +50,69 @@ export const EXPENSE_LABELS = {
   MAINTENANCE: "Maintenance",
   OTHER: "Other",
 } as const
+
+export const DEFAULT_EQUIPMENT = [
+  {
+    name: "Water tank",
+    tracksReading: true,
+    readingUnit: "%",
+    readingDecimals: 0,
+  },
+  {
+    name: "Water pressure",
+    tracksReading: true,
+    readingUnit: "bar",
+    readingDecimals: 1,
+  },
+  {
+    name: "Water pump",
+    tracksReading: false,
+    readingUnit: "",
+    readingDecimals: 0,
+  },
+  {
+    name: "Pressure washer",
+    tracksReading: false,
+    readingUnit: "",
+    readingDecimals: 0,
+  },
+  {
+    name: "Generator",
+    tracksReading: false,
+    readingUnit: "",
+    readingDecimals: 0,
+  },
+  {
+    name: "Vacuum",
+    tracksReading: false,
+    readingUnit: "",
+    readingDecimals: 0,
+  },
+  {
+    name: "Air compressor",
+    tracksReading: false,
+    readingUnit: "",
+    readingDecimals: 0,
+  },
+  {
+    name: "Soap / foam tank",
+    tracksReading: true,
+    readingUnit: "%",
+    readingDecimals: 0,
+  },
+  {
+    name: "Hoses and guns",
+    tracksReading: false,
+    readingUnit: "",
+    readingDecimals: 0,
+  },
+  {
+    name: "Wash bay drain",
+    tracksReading: false,
+    readingUnit: "",
+    readingDecimals: 0,
+  },
+] as const
 
 export const DEFAULT_CATEGORIES = [
   {
