@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { Check, ChevronRight } from "lucide-react"
 
@@ -70,6 +70,7 @@ export function NewWashForm({
   outOfService?: { id: string; name: string }[]
 }) {
   const router = useRouter()
+  const [, startTransition] = useTransition()
   const defaultCategory = categories[0]
   const [plate, setPlate] = useState("")
   const [hits, setHits] = useState<VehicleHit[]>([])
@@ -217,7 +218,9 @@ export function NewWashForm({
     setSettlementMode(draftSettlement)
     setChargedAmount(nextCharged)
     setOwnerExpectedCut(
-      draftSettlement === "OWNER_CUT" ? nextCut : (category?.ownerCutAmount ?? 0)
+      draftSettlement === "OWNER_CUT"
+        ? nextCut
+        : (category?.ownerCutAmount ?? 0)
     )
     setSheet(null)
   }
@@ -244,8 +247,8 @@ export function NewWashForm({
       workerShares: selectedWorkerIds.map((workerId) => ({
         workerId,
         shareAmount:
-          autoShares.find((share) => share.workerId === workerId)?.shareAmount ??
-          0,
+          autoShares.find((share) => share.workerId === workerId)
+            ?.shareAmount ?? 0,
       })),
     })
 
@@ -266,7 +269,9 @@ export function NewWashForm({
     setSheet(null)
     setWorkerQuery("")
     window.scrollTo({ top: 0, behavior: "smooth" })
-    router.refresh()
+    startTransition(() => {
+      router.refresh()
+    })
   }
 
   const startHint = !plateReady
@@ -338,7 +343,7 @@ export function NewWashForm({
                   <span className="font-medium">{formatPlate(hit.plate)}</span>
                   <span className="text-muted-foreground">
                     {hit.categoryName ?? "No category"} · {hit.visitCount} visit
-                  {hit.visitCount === 1 ? "" : "s"}
+                    {hit.visitCount === 1 ? "" : "s"}
                   </span>
                 </button>
               ))}

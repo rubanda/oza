@@ -1,7 +1,6 @@
 "use server"
 
 import { and, desc, eq, ilike, inArray, sql } from "drizzle-orm"
-import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { db } from "@/db"
@@ -13,9 +12,14 @@ import {
   workers,
 } from "@/db/schema"
 import { fail, ok } from "@/lib/action-result"
-import { PAYMENT_STATUSES, SETTLEMENT_MODES, WASH_STATUSES } from "@/lib/constants"
+import {
+  PAYMENT_STATUSES,
+  SETTLEMENT_MODES,
+  WASH_STATUSES,
+} from "@/lib/constants"
 import { createId } from "@/lib/ids"
 import { normalizePlate } from "@/lib/plate"
+import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireCarWashSession } from "@/lib/session"
 
 const createWashSchema = z.object({
@@ -36,11 +40,7 @@ const createWashSchema = z.object({
 })
 
 function refreshOps() {
-  revalidatePath("/dashboard", "layout")
-  revalidatePath("/dashboard/new")
-  revalidatePath("/dashboard/queue")
-  revalidatePath("/dashboard/workers")
-  revalidatePath("/dashboard/report")
+  revalidateDashboard()
 }
 
 export async function searchVehiclesByPlate(query: string) {
@@ -57,10 +57,7 @@ export async function searchVehiclesByPlate(query: string) {
       categoryName: vehicleCategories.name,
     })
     .from(vehicles)
-    .leftJoin(
-      vehicleCategories,
-      eq(vehicles.categoryId, vehicleCategories.id)
-    )
+    .leftJoin(vehicleCategories, eq(vehicles.categoryId, vehicleCategories.id))
     .where(
       and(eq(vehicles.carWashId, carWashId), ilike(vehicles.plate, `${plate}%`))
     )
@@ -201,7 +198,10 @@ export async function updateWashStatus(input: unknown) {
     .select()
     .from(washJobs)
     .where(
-      and(eq(washJobs.id, parsed.data.washJobId), eq(washJobs.carWashId, carWashId))
+      and(
+        eq(washJobs.id, parsed.data.washJobId),
+        eq(washJobs.carWashId, carWashId)
+      )
     )
     .limit(1)
 
@@ -239,7 +239,10 @@ export async function updatePaymentStatus(input: unknown) {
     .select()
     .from(washJobs)
     .where(
-      and(eq(washJobs.id, parsed.data.washJobId), eq(washJobs.carWashId, carWashId))
+      and(
+        eq(washJobs.id, parsed.data.washJobId),
+        eq(washJobs.carWashId, carWashId)
+      )
     )
     .limit(1)
 
@@ -285,7 +288,10 @@ export async function updateRemittance(input: unknown) {
     .select()
     .from(washJobs)
     .where(
-      and(eq(washJobs.id, parsed.data.washJobId), eq(washJobs.carWashId, carWashId))
+      and(
+        eq(washJobs.id, parsed.data.washJobId),
+        eq(washJobs.carWashId, carWashId)
+      )
     )
     .limit(1)
 

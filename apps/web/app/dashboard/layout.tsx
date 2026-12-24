@@ -2,6 +2,8 @@ import { DashboardShell } from "@/components/dashboard-shell"
 import { getCarWash, getDashboardNavCounts } from "@/lib/queries"
 import { requireCarWashSession } from "@/lib/session"
 
+export const dynamic = "force-dynamic"
+
 export default async function DashboardLayout({
   children,
 }: {

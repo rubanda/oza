@@ -1,0 +1,90 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { cleanup, render, screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+const refresh = vi.fn()
+const updateWashStatus = vi.fn()
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    refresh,
+    push: vi.fn(),
+  }),
+}))
+
+vi.mock("@/actions/wash-jobs", () => ({
+  updateWashStatus: (...args: unknown[]) => updateWashStatus(...args),
+  updatePaymentStatus: vi.fn(),
+  updateRemittance: vi.fn(),
+}))
+
+import { QueueBoard } from "./queue-board"
+
+const paidRemittedJob = {
+  id: "job-1",
+  plate: "RAB123A",
+  categoryName: "Small Car",
+  chargedAmount: 3000,
+  ownerExpectedCut: 1500,
+  settlementMode: "OWNER_CUT" as const,
+  status: "DONE" as const,
+  paymentStatus: "MOMO" as const,
+  remittedAt: "2026-12-24T10:00:00.000Z",
+  startedAt: "2026-12-24T09:00:00.000Z",
+  workers: [{ workerName: "Aline Uwase", shareAmount: 1500 }],
+}
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe("QueueBoard void confirmation", () => {
+  it("asks for confirmation and warns when the wash is paid and remitted", async () => {
+    const user = userEvent.setup()
+    updateWashStatus.mockResolvedValue({ ok: true })
+
+    render(<QueueBoard jobs={[paidRemittedJob]} isOwner />)
+
+    await user.click(screen.getByRole("button", { name: "Done (1)" }))
+    await user.click(screen.getByRole("button", { name: /RAB 123 A/i }))
+    await user.click(screen.getByRole("button", { name: "Void wash" }))
+
+    expect(updateWashStatus).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole("alertdialog", { name: "Void this wash?" })
+    ).toBeTruthy()
+    expect(screen.getByText(/RAB 123 A · Small Car · 3,000 RWF/)).toBeTruthy()
+    expect(screen.getByText("This wash is already marked done.")).toBeTruthy()
+    expect(
+      screen.getByText("This wash is already marked as paid.")
+    ).toBeTruthy()
+    expect(
+      screen.getByText("The owner cut has already been remitted.")
+    ).toBeTruthy()
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(updateWashStatus).not.toHaveBeenCalled()
+  })
+
+  it("voids the wash only after confirmation", async () => {
+    const user = userEvent.setup()
+    updateWashStatus.mockResolvedValue({ ok: true })
+
+    render(<QueueBoard jobs={[paidRemittedJob]} isOwner />)
+
+    await user.click(screen.getByRole("button", { name: "Done (1)" }))
+    await user.click(screen.getByRole("button", { name: /RAB 123 A/i }))
+    await user.click(screen.getByRole("button", { name: "Void wash" }))
+    const dialog = screen.getByRole("alertdialog", { name: "Void this wash?" })
+    await user.click(within(dialog).getByRole("button", { name: "Void wash" }))
+
+    expect(updateWashStatus).toHaveBeenCalledWith({
+      washJobId: "job-1",
+      status: "VOIDED",
+    })
+  })
+})

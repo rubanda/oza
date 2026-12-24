@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { ChevronDown, ChevronRight, Phone, Plus } from "lucide-react"
 
@@ -54,6 +54,7 @@ function settleLabel(row: WorkerRow) {
 
 export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
   const router = useRouter()
+  const [, startTransition] = useTransition()
   const [filter, setFilter] = useState<Filter>("all")
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -159,7 +160,9 @@ export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
                       Pay {formatAmount(row.net)}
                     </span>
                   ) : (
-                    <span className="text-sm text-muted-foreground">Settled</span>
+                    <span className="text-sm text-muted-foreground">
+                      Settled
+                    </span>
                   )}
                   <ChevronRight
                     className="size-4 text-muted-foreground"
@@ -177,7 +180,11 @@ export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
         row={selected}
         onClose={() => setSelectedId(null)}
         onMessage={setMessage}
-        onRefresh={() => router.refresh()}
+        onRefresh={() =>
+          startTransition(() => {
+            router.refresh()
+          })
+        }
       />
     </div>
   )
@@ -217,7 +224,9 @@ function WorkerDetailSheet({
       onMessage(result.error)
       return
     }
-    onMessage(`${formatRwf(parsedAmount)} advance recorded for ${row.worker.name}.`)
+    onMessage(
+      `${formatRwf(parsedAmount)} advance recorded for ${row.worker.name}.`
+    )
     resetAdvance()
     onRefresh()
   }
@@ -334,9 +343,7 @@ function WorkerDetailSheet({
                     <button
                       key={preset}
                       type="button"
-                      onClick={() =>
-                        setAmount(String(parsedAmount + preset))
-                      }
+                      onClick={() => setAmount(String(parsedAmount + preset))}
                       className="min-h-11 bg-card text-sm font-medium dark:bg-background"
                     >
                       +{formatAmount(preset)}

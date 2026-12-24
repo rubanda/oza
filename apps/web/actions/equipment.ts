@@ -1,18 +1,15 @@
 "use server"
 
 import { and, eq } from "drizzle-orm"
-import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { db } from "@/db"
 import { equipment } from "@/db/schema"
 import { fail, ok } from "@/lib/action-result"
 import { EQUIPMENT_STATUSES } from "@/lib/constants"
-import {
-  defaultEquipmentRows,
-  validateEquipmentReading,
-} from "@/lib/equipment"
+import { defaultEquipmentRows, validateEquipmentReading } from "@/lib/equipment"
 import { createId } from "@/lib/ids"
+import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireCarWashSession, requireOwnerSession } from "@/lib/session"
 
 const catalogSchema = z.object({
@@ -31,10 +28,7 @@ const opsSchema = z.object({
 })
 
 function refreshEquipment() {
-  revalidatePath("/dashboard", "layout")
-  revalidatePath("/dashboard/equipment")
-  revalidatePath("/dashboard/new")
-  revalidatePath("/dashboard/queue")
+  revalidateDashboard()
 }
 
 export async function updateEquipmentOps(input: unknown) {
@@ -135,7 +129,10 @@ export async function saveEquipment(input: unknown) {
         updatedAt: new Date(),
       })
       .where(
-        and(eq(equipment.id, parsed.data.id), eq(equipment.carWashId, carWashId))
+        and(
+          eq(equipment.id, parsed.data.id),
+          eq(equipment.carWashId, carWashId)
+        )
       )
       .returning({ id: equipment.id })
 

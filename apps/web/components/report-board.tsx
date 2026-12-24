@@ -10,6 +10,7 @@ import { cn } from "@workspace/ui/lib/utils"
 
 import { createExpense, deleteExpense } from "@/actions/expenses"
 import { BottomSheet } from "@/components/bottom-sheet"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Input, Label, Select } from "@/components/ui/field"
 import { EXPENSE_LABELS } from "@/lib/constants"
 import {
@@ -170,7 +171,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
     }
   }, [data, requestedKey, serverKey])
 
-  const view = snapshot
+  const view = serverKey === requestedKey ? data : snapshot
   const loading =
     isPending ||
     serverKey !== requestedKey ||
@@ -631,12 +632,15 @@ export function ReportBoard({ data }: { data: ReportData }) {
         onSaved={() => {
           setLogOpen(false)
           setMessage("Expense logged.")
-          router.refresh()
+          startTransition(() => {
+            router.refresh()
+          })
         }}
         onError={setMessage}
       />
 
       <ExpenseDetailSheet
+        key={selectedExpense?.id ?? "none"}
         expense={selectedExpense}
         workerName={
           view.workers.find((worker) => worker.id === selectedExpense?.workerId)
@@ -646,7 +650,9 @@ export function ReportBoard({ data }: { data: ReportData }) {
         onDeleted={() => {
           setSelectedExpenseId(null)
           setMessage("Expense deleted.")
-          router.refresh()
+          startTransition(() => {
+            router.refresh()
+          })
         }}
         onError={setMessage}
       />
@@ -825,6 +831,7 @@ function ExpenseDetailSheet({
   onError: (message: string) => void
 }) {
   const [pending, setPending] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
 
   async function remove() {
     if (!expense) return
@@ -835,6 +842,7 @@ function ExpenseDetailSheet({
       onError(result.error)
       return
     }
+    setConfirmDelete(false)
     onDeleted()
   }
 
@@ -873,13 +881,33 @@ function ExpenseDetailSheet({
           <button
             type="button"
             disabled={pending}
-            onClick={remove}
+            onClick={() => setConfirmDelete(true)}
             className="min-h-12 w-full bg-[#f8d7da] text-sm font-medium text-[#b42318] disabled:opacity-50 dark:bg-red-950 dark:text-red-300"
           >
             Delete expense
           </button>
         </div>
       ) : null}
+      <ConfirmDialog
+        open={confirmDelete && expense != null}
+        title="Delete this expense?"
+        description={
+          expense
+            ? `${REPORT_EXPENSE_LABELS[expense.type]} · ${formatRwf(expense.amount)}`
+            : undefined
+        }
+        confirmLabel="Delete expense"
+        pending={pending}
+        pendingLabel="Deleting..."
+        onCancel={() => {
+          if (!pending) setConfirmDelete(false)
+        }}
+        onConfirm={remove}
+      >
+        <p className="text-sm text-muted-foreground">
+          This removes the expense from the report totals.
+        </p>
+      </ConfirmDialog>
     </BottomSheet>
   )
 }

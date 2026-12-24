@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 
 import { Button } from "@workspace/ui/components/button"
@@ -21,6 +21,7 @@ export function SettingsCarWashForm({
   isOwner: boolean
 }) {
   const router = useRouter()
+  const [, startTransition] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
 
   return (
@@ -36,7 +37,11 @@ export function SettingsCarWashForm({
           ),
         })
         setMessage(result.ok ? "Car wash saved." : result.error)
-        if (result.ok) router.refresh()
+        if (result.ok) {
+          startTransition(() => {
+            router.refresh()
+          })
+        }
       }}
     >
       <div className="grid gap-2">

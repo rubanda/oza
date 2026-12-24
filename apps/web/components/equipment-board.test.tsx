@@ -1,0 +1,100 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { cleanup, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+const refresh = vi.fn()
+const saveEquipment = vi.fn()
+const deactivateEquipment = vi.fn()
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    refresh,
+    push: vi.fn(),
+  }),
+}))
+
+vi.mock("@/actions/equipment", () => ({
+  saveEquipment: (...args: unknown[]) => saveEquipment(...args),
+  deactivateEquipment: (...args: unknown[]) => deactivateEquipment(...args),
+  addStandardEquipmentKit: vi.fn(),
+  updateEquipmentOps: vi.fn(),
+}))
+
+import { EquipmentBoard } from "./equipment-board"
+
+const pump = {
+  id: "eq-1",
+  name: "Water pump",
+  tracksReading: false,
+  readingUnit: "",
+  readingDecimals: 0,
+  readingValue: null,
+  status: "IN_SERVICE" as const,
+  note: "",
+  updatedAt: "2026-12-24T10:00:00.000Z",
+}
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe("EquipmentBoard", () => {
+  it("shows a newly added item when server data updates", () => {
+    const { rerender } = render(
+      <EquipmentBoard items={[pump]} hasAnyEquipment isOwner />
+    )
+    expect(screen.getByText("All (1)")).toBeTruthy()
+
+    rerender(
+      <EquipmentBoard
+        items={[
+          pump,
+          {
+            ...pump,
+            id: "eq-2",
+            name: "QA4 Pump",
+          },
+        ]}
+        hasAnyEquipment
+        isOwner
+      />
+    )
+
+    expect(screen.getByText("QA4 Pump")).toBeTruthy()
+    expect(screen.getByText("All (2)")).toBeTruthy()
+  })
+
+  it("refreshes after adding equipment", async () => {
+    const user = userEvent.setup()
+    saveEquipment.mockResolvedValue({ ok: true })
+    render(<EquipmentBoard items={[pump]} hasAnyEquipment isOwner />)
+
+    await user.click(screen.getByRole("button", { name: "Add" }))
+    await user.type(screen.getByLabelText("Name"), "QA4 Pump")
+    await user.click(screen.getByRole("button", { name: "Add equipment" }))
+
+    expect(saveEquipment).toHaveBeenCalled()
+    expect(refresh).toHaveBeenCalled()
+  })
+
+  it("asks for confirmation before removing equipment", async () => {
+    const user = userEvent.setup()
+    render(<EquipmentBoard items={[pump]} hasAnyEquipment isOwner />)
+
+    await user.click(screen.getByRole("button", { name: /Water pump/ }))
+    await user.click(screen.getByRole("button", { name: "Edit" }))
+    await user.click(screen.getByRole("button", { name: "Remove" }))
+
+    expect(deactivateEquipment).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole("alertdialog", { name: "Remove this equipment?" })
+    ).toBeTruthy()
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(deactivateEquipment).not.toHaveBeenCalled()
+  })
+})

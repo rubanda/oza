@@ -1,13 +1,13 @@
 "use server"
 
 import { and, eq, inArray } from "drizzle-orm"
-import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { db } from "@/db"
 import { expenses, washJobs, washWorkers } from "@/db/schema"
 import { fail, ok } from "@/lib/action-result"
 import { kigaliDayRange, kigaliToday } from "@/lib/dates"
+import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireCarWashSession } from "@/lib/session"
 import { isWashRemitted } from "@/lib/wash"
 
@@ -16,7 +16,10 @@ export async function settleWorker(input: unknown) {
   const parsed = z
     .object({
       workerId: z.string().min(1),
-      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      date: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .optional(),
     })
     .safeParse(input)
 
@@ -87,7 +90,9 @@ export async function settleWorker(input: unknown) {
     await db
       .update(expenses)
       .set({ settledAt: new Date(), updatedAt: new Date() })
-      .where(and(eq(expenses.id, advance.id), eq(expenses.carWashId, carWashId)))
+      .where(
+        and(eq(expenses.id, advance.id), eq(expenses.carWashId, carWashId))
+      )
   }
 
   if (dayJobIds.length > 0) {
@@ -118,14 +123,13 @@ export async function settleWorker(input: unknown) {
         await db
           .update(washJobs)
           .set({ remittedAt: now, updatedAt: now })
-          .where(and(eq(washJobs.id, job.id), eq(washJobs.carWashId, carWashId)))
+          .where(
+            and(eq(washJobs.id, job.id), eq(washJobs.carWashId, carWashId))
+          )
       }
     }
   }
 
-  revalidatePath("/dashboard", "layout")
-  revalidatePath("/dashboard/workers")
-  revalidatePath("/dashboard/queue")
-  revalidatePath("/dashboard/report")
+  revalidateDashboard()
   return ok(undefined)
 }

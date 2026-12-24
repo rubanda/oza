@@ -1,7 +1,6 @@
 "use server"
 
 import { eq } from "drizzle-orm"
-import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { db } from "@/db"
@@ -10,6 +9,7 @@ import { fail, ok } from "@/lib/action-result"
 import { DEFAULT_CATEGORIES } from "@/lib/constants"
 import { defaultEquipmentRows } from "@/lib/equipment"
 import { createId } from "@/lib/ids"
+import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireSession } from "@/lib/session"
 
 const onboardingSchema = z.object({
@@ -58,6 +58,6 @@ export async function completeOnboarding(input: unknown) {
     await tx.insert(equipment).values(defaultEquipmentRows(carWashId))
   })
 
-  revalidatePath("/dashboard")
+  revalidateDashboard()
   return ok({ carWashId })
 }

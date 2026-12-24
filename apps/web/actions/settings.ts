@@ -1,14 +1,15 @@
 "use server"
 
 import { and, eq } from "drizzle-orm"
-import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { db } from "@/db"
 import { carWashes, vehicleCategories, workers } from "@/db/schema"
 import { fail, ok } from "@/lib/action-result"
+import { categoryPricingError } from "@/lib/category-pricing"
 import { COMMISSION_TYPES, SETTLEMENT_MODES } from "@/lib/constants"
 import { createId } from "@/lib/ids"
+import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireCarWashSession, requireOwnerSession } from "@/lib/session"
 
 const carWashSchema = z.object({
@@ -35,10 +36,7 @@ const workerSchema = z.object({
 })
 
 function refreshSettings() {
-  revalidatePath("/dashboard", "layout")
-  revalidatePath("/dashboard/settings", "layout")
-  revalidatePath("/dashboard/new")
-  revalidatePath("/dashboard/workers")
+  revalidateDashboard()
 }
 
 export async function updateCarWash(input: unknown) {
@@ -67,9 +65,8 @@ export async function saveCategory(input: unknown) {
     return fail("Check the category amounts and try again.")
   }
 
-  if (parsed.data.ownerCutAmount > parsed.data.basePrice) {
-    return fail("Owner cut cannot be higher than the base price.")
-  }
+  const pricingError = categoryPricingError(parsed.data)
+  if (pricingError) return fail(pricingError)
 
   if (parsed.data.id) {
     const updated = await db
@@ -149,7 +146,9 @@ export async function saveWorker(input: unknown) {
         isActive: parsed.data.isActive,
         updatedAt: new Date(),
       })
-      .where(and(eq(workers.id, parsed.data.id), eq(workers.carWashId, carWashId)))
+      .where(
+        and(eq(workers.id, parsed.data.id), eq(workers.carWashId, carWashId))
+      )
       .returning({ id: workers.id })
 
     if (!updated[0]) return fail("Worker not found.")
