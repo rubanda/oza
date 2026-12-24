@@ -12,6 +12,7 @@ import {
   workers,
 } from "@/db/schema"
 import { kigaliDayRange, kigaliPeriodRange, kigaliToday } from "@/lib/dates"
+import { computeReportTotals } from "@/lib/report"
 import { isWashRemitted } from "@/lib/wash"
 
 export async function getActiveEquipment(carWashId: string) {
@@ -440,67 +441,11 @@ export async function getDailyReport(
     .from(workers)
     .where(eq(workers.carWashId, carWashId))
 
-  const cash = jobs
-    .filter((job) => job.paymentStatus === "CASH")
-    .reduce((sum, job) => sum + job.chargedAmount, 0)
-  const mobileMoney = jobs
-    .filter(
-      (job) =>
-        job.paymentStatus === "MOMO" || job.paymentStatus === "AIRTEL_MONEY"
-    )
-    .reduce((sum, job) => sum + job.chargedAmount, 0)
-  const pendingRemittances = jobs
-    .filter(
-      (job) =>
-        job.settlementMode === "OWNER_CUT" && !isWashRemitted(job)
-    )
-    .reduce((sum, job) => sum + job.ownerExpectedCut, 0)
-  const expenseTotal = periodExpenses.reduce(
-    (sum, expense) => sum + expense.amount,
-    0
+  const { totals, categories } = computeReportTotals(
+    jobs,
+    assignments,
+    periodExpenses
   )
-  const gross = jobs.reduce((sum, job) => sum + job.chargedAmount, 0)
-  const workerEarnings = assignments.reduce(
-    (sum, assignment) => sum + assignment.shareAmount,
-    0
-  )
-
-  const ownerTake = jobs.reduce((sum, job) => {
-    const shares = assignments
-      .filter((assignment) => assignment.washJobId === job.id)
-      .reduce((shareSum, assignment) => shareSum + assignment.shareAmount, 0)
-
-    if (job.settlementMode === "PAY_AT_COUNTER") {
-      if (
-        job.paymentStatus === "CASH" ||
-        job.paymentStatus === "MOMO" ||
-        job.paymentStatus === "AIRTEL_MONEY"
-      ) {
-        return sum + job.chargedAmount - shares
-      }
-      return sum
-    }
-
-    if (isWashRemitted(job)) {
-      return sum + job.ownerExpectedCut
-    }
-    return sum
-  }, 0)
-
-  const categoryMap = new Map<
-    string,
-    { name: string; cars: number; charged: number }
-  >()
-  for (const job of jobs) {
-    const current = categoryMap.get(job.categoryName) ?? {
-      name: job.categoryName,
-      cars: 0,
-      charged: 0,
-    }
-    current.cars += 1
-    current.charged += job.chargedAmount
-    categoryMap.set(job.categoryName, current)
-  }
 
   return {
     carWash,
@@ -510,16 +455,7 @@ export async function getDailyReport(
     jobs,
     expenses: periodExpenses,
     workers: staff,
-    totals: {
-      cars: jobs.length,
-      cash,
-      mobileMoney,
-      pendingRemittances,
-      expenses: expenseTotal,
-      gross,
-      workerEarnings,
-      netOwnerProfit: ownerTake - expenseTotal,
-    },
-    categories: [...categoryMap.values()].sort((a, b) => b.cars - a.cars),
+    totals,
+    categories,
   }
 }

@@ -10,6 +10,7 @@
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "db:push": "drizzle-kit push",
     "db:seed": "tsx db/seed.ts",
     "db:setup": "drizzle-kit push && tsx db/seed.ts"
@@ -38,6 +39,7 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^10",
     "tsx": "^4.23.16",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }

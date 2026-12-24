@@ -1,8 +1,15 @@
 const KIGALI = "Africa/Kigali"
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
-export const REPORT_RANGES = ["today", "1m", "3m", "custom"] as const
+export const REPORT_RANGES = ["today", "1w", "1m", "3m", "custom"] as const
 export type ReportRange = (typeof REPORT_RANGES)[number]
+
+export function lastKigaliDays(days: number, today = kigaliToday()) {
+  return {
+    from: addKigaliDays(today, -(days - 1)),
+    to: today,
+  }
+}
 
 export type ReportRangeParams = {
   range?: string | string[]
@@ -79,25 +86,37 @@ export function resolveReportRange(params: ReportRangeParams) {
   const fromParam = firstSearchParam(params.from)
   const toParam = firstSearchParam(params.to)
 
+  if (range === "1w") {
+    const period = lastKigaliDays(7, today)
+    return {
+      range: "1w" as const,
+      from: period.from,
+      to: period.to,
+    }
+  }
+
   if (range === "1m") {
+    const period = lastKigaliDays(30, today)
     return {
       range: "1m" as const,
-      from: addKigaliDays(today, -29),
-      to: today,
+      from: period.from,
+      to: period.to,
     }
   }
 
   if (range === "3m") {
+    const period = lastKigaliDays(90, today)
     return {
       range: "3m" as const,
-      from: addKigaliDays(today, -89),
-      to: today,
+      from: period.from,
+      to: period.to,
     }
   }
 
   if (range === "custom") {
     if (!isKigaliDate(fromParam) || !isKigaliDate(toParam)) {
-      return { range: "today" as const, from: today, to: today }
+      const period = lastKigaliDays(7, today)
+      return { range: "custom" as const, from: period.from, to: period.to }
     }
 
     let from = fromParam
