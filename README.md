@@ -36,12 +36,16 @@ pnpm db:setup
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) for the marketing site. The car wash plan is **15,000 RWF per month**. Sign in at `/login`.
+Open [http://localhost:3000](http://localhost:3000) for the marketing site. The car wash plan is **15,000 RWF per month**. Sign in at `/login`. Forgot password is at `/forgot-password`.
 
 ### Seed login
 
+The seed creates a local owner account. `/login` does not show or prefill these values unless `SHOW_PILOT_LOGIN=true` in a non-production environment.
+
 - Email: `owner@oza.rw`
 - Password: `OzaPilot2026!`
+
+Password reset emails are sent through Resend when `RESEND_API_KEY` is set. In local development without that key, the latest message is written to `apps/web/.dev-email.txt`.
 
 The seed creates **Oza Pilot Kigali**, three workers, Small Car / SUV / Big Truck categories, and a standard equipment kit. Existing car washes can add that kit from the Equipment page.
 
