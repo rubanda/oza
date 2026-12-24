@@ -1,13 +1,9 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import {
-  ChevronLeft,
-  ChevronRight,
-  Share,
-} from "lucide-react"
+import { ChevronLeft, ChevronRight, Share } from "lucide-react"
 
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
@@ -23,6 +19,8 @@ import {
   formatKigaliTime,
   formatKigaliWeekdayDate,
   kigaliToday,
+  lastKigaliDays,
+  resolveReportRange,
   type ReportRange,
 } from "@/lib/dates"
 import { formatAmount, formatRwf, parseRwfInput } from "@/lib/money"
@@ -53,9 +51,12 @@ type ReportData = {
     cash: number
     mobileMoney: number
     pendingRemittances: number
+    unpaidCounter: number
     expenses: number
     gross: number
     workerEarnings: number
+    ownerCut: number
+    ownerCollected: number
     netOwnerProfit: number
   }
   categories: { name: string; cars: number; charged: number }[]
@@ -64,6 +65,7 @@ type ReportData = {
 
 const RANGE_CHIPS: { id: ReportRange; label: string }[] = [
   { id: "today", label: "Today" },
+  { id: "1w", label: "1W" },
   { id: "1m", label: "1M" },
   { id: "3m", label: "3M" },
   { id: "custom", label: "Custom" },
@@ -87,7 +89,13 @@ const REPORT_EXPENSE_LABELS: Record<ExpenseType, string> = {
   MAINTENANCE: "Repair",
 }
 
-function reportHref(range: ReportRange, from: string, to: string, date?: string) {
+function reportHref(
+  range: ReportRange,
+  from: string,
+  to: string,
+  date?: string
+) {
+  if (range === "1w") return "/dashboard/report?range=1w"
   if (range === "1m") return "/dashboard/report?range=1m"
   if (range === "3m") return "/dashboard/report?range=3m"
   if (range === "custom") {
@@ -97,6 +105,22 @@ function reportHref(range: ReportRange, from: string, to: string, date?: string)
     return `/dashboard/report?date=${date}`
   }
   return "/dashboard/report"
+}
+
+function reportRangeKey(range: ReportRange, from: string, to: string) {
+  return `${range}|${from}|${to}`
+}
+
+function customDefaultBounds(
+  range: ReportRange,
+  from: string,
+  to: string,
+  today: string
+) {
+  if (range === "today") {
+    return lastKigaliDays(7, today)
+  }
+  return { from, to }
 }
 
 function expenseDetail(expense: ReportExpense, isSingleDay: boolean) {
@@ -111,94 +135,156 @@ function expenseDetail(expense: ReportExpense, isSingleDay: boolean) {
 export function ReportBoard({ data }: { data: ReportData }) {
   const router = useRouter()
   const today = kigaliToday()
-  const isSingleDay = data.from === data.to
-  const periodLabel = isSingleDay
-    ? formatKigaliWeekdayDate(data.from)
-    : formatKigaliPeriod(data.from, data.to)
+  const serverKey = reportRangeKey(data.range, data.from, data.to)
+  const [requestedKey, setRequestedKey] = useState(serverKey)
+  const [snapshot, setSnapshot] = useState(data)
+  const [isPending, startTransition] = useTransition()
   const [logOpen, setLogOpen] = useState(false)
-  const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(null)
+  const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(
+    null
+  )
   const [message, setMessage] = useState<string | null>(null)
   const [shareLabel, setShareLabel] = useState("Share")
 
+  useEffect(() => {
+    function syncFromHistory() {
+      const params = new URLSearchParams(window.location.search)
+      const resolved = resolveReportRange({
+        range: params.get("range") ?? undefined,
+        date: params.get("date") ?? undefined,
+        from: params.get("from") ?? undefined,
+        to: params.get("to") ?? undefined,
+      })
+      setRequestedKey(
+        reportRangeKey(resolved.range, resolved.from, resolved.to)
+      )
+    }
+
+    window.addEventListener("popstate", syncFromHistory)
+    return () => window.removeEventListener("popstate", syncFromHistory)
+  }, [])
+
+  useEffect(() => {
+    if (serverKey === requestedKey) {
+      setSnapshot(data)
+    }
+  }, [data, requestedKey, serverKey])
+
+  const view = snapshot
+  const loading =
+    isPending ||
+    serverKey !== requestedKey ||
+    reportRangeKey(view.range, view.from, view.to) !== requestedKey
+  const requestedRange = (requestedKey.split("|")[0] ??
+    view.range) as ReportRange
+  const requestedFrom = requestedKey.split("|")[1] ?? view.from
+  const requestedTo = requestedKey.split("|")[2] ?? view.to
+  const isSingleDay = view.from === view.to
+  const periodLabel = isSingleDay
+    ? formatKigaliWeekdayDate(view.from)
+    : formatKigaliPeriod(view.from, view.to)
+
   const selectedExpense =
-    data.expenses.find((expense) => expense.id === selectedExpenseId) ?? null
+    view.expenses.find((expense) => expense.id === selectedExpenseId) ?? null
   const maxCharged = Math.max(
     0,
-    ...data.categories.map((category) => category.charged)
+    ...view.categories.map((category) => category.charged)
   )
   const average =
-    data.totals.cars > 0
-      ? Math.round(data.totals.gross / data.totals.cars)
-      : 0
+    view.totals.cars > 0 ? Math.round(view.totals.gross / view.totals.cars) : 0
   const pendingAmount =
-    data.pendingCollect > 0
-      ? data.pendingCollect
-      : data.totals.pendingRemittances
+    view.pendingCollect > 0
+      ? view.pendingCollect
+      : view.totals.pendingRemittances
 
   useEffect(() => {
     setLogOpen(false)
     setSelectedExpenseId(null)
     setMessage(null)
     setShareLabel("Share")
-  }, [data.range, data.from, data.to])
+  }, [view.range, view.from, view.to])
 
   const summary = useMemo(() => {
     const lines = [
-      `${data.carWashName} — ${periodLabel}`,
-      `Cars: ${data.totals.cars}`,
-      `Gross: ${formatRwf(data.totals.gross)}`,
-      `Cash: ${formatRwf(data.totals.cash)}`,
-      `MoMo/Airtel: ${formatRwf(data.totals.mobileMoney)}`,
-      `Pending remittances: ${formatRwf(data.totals.pendingRemittances)}`,
-      `Worker earnings: ${formatRwf(data.totals.workerEarnings)}`,
-      `Expenses: ${formatRwf(data.totals.expenses)}`,
+      `${view.carWashName} — ${periodLabel}`,
+      `Cars: ${view.totals.cars}`,
+      `Gross: ${formatRwf(view.totals.gross)}`,
+      `Worker earnings: ${formatRwf(view.totals.workerEarnings)}`,
+      `Owner cut: ${formatRwf(view.totals.ownerCut)}`,
+      `Owner collected: ${formatRwf(view.totals.ownerCollected)}`,
+      `Cash: ${formatRwf(view.totals.cash)}`,
+      `MoMo/Airtel: ${formatRwf(view.totals.mobileMoney)}`,
+      `Pending remittances: ${formatRwf(view.totals.pendingRemittances)}`,
+      `Expenses: ${formatRwf(view.totals.expenses)}`,
     ]
-    if (data.isOwner) {
-      lines.push(`Net owner profit: ${formatRwf(data.totals.netOwnerProfit)}`)
+    if (view.totals.unpaidCounter > 0) {
+      lines.splice(
+        8,
+        0,
+        `Unpaid at counter: ${formatRwf(view.totals.unpaidCounter)}`
+      )
+    }
+    if (view.isOwner) {
+      lines.push(`Net owner profit: ${formatRwf(view.totals.netOwnerProfit)}`)
     }
     lines.push("", "By vehicle:")
-    for (const category of data.categories) {
+    for (const category of view.categories) {
       lines.push(
         `- ${category.name}: ${category.cars} · ${formatRwf(category.charged)}`
       )
     }
     return lines.join("\n")
-  }, [data, periodLabel])
+  }, [view, periodLabel])
+
+  function navigate(href: string, key: string) {
+    setRequestedKey(key)
+    startTransition(() => {
+      router.push(href)
+    })
+  }
 
   function goToRange(range: ReportRange) {
     if (range === "custom") {
-      const from =
-        data.range === "custom" ? data.from : addKigaliDays(today, -29)
-      const to = data.range === "custom" ? data.to : today
-      router.push(reportHref("custom", from, to))
+      const bounds = customDefaultBounds(view.range, view.from, view.to, today)
+      navigate(
+        reportHref("custom", bounds.from, bounds.to),
+        reportRangeKey("custom", bounds.from, bounds.to)
+      )
       return
     }
     if (range === "today") {
-      router.push("/dashboard/report")
+      navigate("/dashboard/report", reportRangeKey("today", today, today))
       return
     }
-    router.push(reportHref(range, data.from, data.to))
+    const resolved = resolveReportRange({ range })
+    navigate(
+      reportHref(range, resolved.from, resolved.to),
+      reportRangeKey(range, resolved.from, resolved.to)
+    )
   }
 
   function goToDate(nextDate: string) {
     if (!nextDate || nextDate > today) return
-    router.push(reportHref("today", nextDate, nextDate, nextDate))
+    navigate(
+      reportHref("today", nextDate, nextDate, nextDate),
+      reportRangeKey("today", nextDate, nextDate)
+    )
   }
 
   function goToCustom(nextFrom: string, nextTo: string) {
-    let from = nextFrom || data.from
-    let to = nextTo || data.to
+    let from = nextFrom || view.from
+    let to = nextTo || view.to
     if (from > to) {
       ;[from, to] = [to, from]
     }
-    router.push(reportHref("custom", from, to))
+    navigate(reportHref("custom", from, to), reportRangeKey("custom", from, to))
   }
 
   async function shareReport() {
     try {
       if (navigator.share) {
         await navigator.share({
-          title: `${data.carWashName} report`,
+          title: `${view.carWashName} report`,
           text: summary,
         })
         return
@@ -215,28 +301,29 @@ export function ReportBoard({ data }: { data: ReportData }) {
     <div className="mx-auto flex max-w-3xl flex-col gap-5">
       <div className="flex items-start justify-between gap-3">
         <h1 className="text-[1.75rem] leading-9 font-medium tracking-tight sm:text-[2rem] sm:leading-10">
-          {isSingleDay ? "Daily report" : "Report"}
+          {requestedRange === "today" ? "Daily report" : "Report"}
         </h1>
         <button
           type="button"
           onClick={shareReport}
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 bg-card px-3 text-sm font-medium dark:bg-secondary"
+          disabled={loading}
+          className="inline-flex min-h-11 shrink-0 items-center gap-2 bg-card px-3 text-sm font-medium disabled:opacity-50 dark:bg-secondary"
         >
           <Share className="size-4" aria-hidden="true" />
           {shareLabel}
         </button>
       </div>
 
-      <div className="grid grid-cols-4 gap-1 bg-muted p-1">
+      <div className="grid grid-cols-5 gap-1 bg-muted p-1">
         {RANGE_CHIPS.map((chip) => {
-          const active = data.range === chip.id
+          const active = requestedRange === chip.id
           return (
             <button
               key={chip.id}
               type="button"
               onClick={() => goToRange(chip.id)}
               className={cn(
-                "min-h-11 px-1 text-sm font-medium",
+                "min-h-12 px-0.5 text-xs font-medium sm:px-1 sm:text-sm",
                 active
                   ? "bg-card text-foreground dark:bg-background"
                   : "text-muted-foreground"
@@ -248,32 +335,36 @@ export function ReportBoard({ data }: { data: ReportData }) {
         })}
       </div>
 
-      {data.range === "today" ? (
+      {requestedRange === "today" ? (
         <div className="flex items-center justify-between gap-3">
           <button
             type="button"
             aria-label="Previous day"
             className="inline-flex size-11 items-center justify-center text-muted-foreground"
-            onClick={() => goToDate(addKigaliDays(data.from, -1))}
+            onClick={() => goToDate(addKigaliDays(requestedFrom, -1))}
           >
             <ChevronLeft className="size-5" aria-hidden="true" />
           </button>
-          <p className="text-sm font-medium">{periodLabel}</p>
+          <p className="text-sm font-medium">
+            {formatKigaliWeekdayDate(requestedFrom)}
+          </p>
           <button
             type="button"
             aria-label="Next day"
-            disabled={data.from >= today}
+            disabled={requestedFrom >= today}
             className="inline-flex size-11 items-center justify-center text-muted-foreground disabled:opacity-30"
-            onClick={() => goToDate(addKigaliDays(data.from, 1))}
+            onClick={() => goToDate(addKigaliDays(requestedFrom, 1))}
           >
             <ChevronRight className="size-5" aria-hidden="true" />
           </button>
         </div>
       ) : (
-        <p className="text-center text-sm font-medium">{periodLabel}</p>
+        <p className="text-center text-sm font-medium">
+          {formatKigaliPeriod(requestedFrom, requestedTo)}
+        </p>
       )}
 
-      {data.range === "custom" ? (
+      {requestedRange === "custom" ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-2">
             <Label htmlFor="from">From</Label>
@@ -281,8 +372,8 @@ export function ReportBoard({ data }: { data: ReportData }) {
               id="from"
               type="date"
               max={today}
-              value={data.from}
-              onChange={(event) => goToCustom(event.target.value, data.to)}
+              value={requestedFrom}
+              onChange={(event) => goToCustom(event.target.value, requestedTo)}
             />
           </div>
           <div className="grid gap-2">
@@ -291,172 +382,251 @@ export function ReportBoard({ data }: { data: ReportData }) {
               id="to"
               type="date"
               max={today}
-              value={data.to}
-              onChange={(event) => goToCustom(data.from, event.target.value)}
+              value={requestedTo}
+              onChange={(event) =>
+                goToCustom(requestedFrom, event.target.value)
+              }
             />
           </div>
         </div>
       ) : null}
 
-      {data.isOwner ? (
-        <div className="bg-card px-4 py-4 dark:bg-secondary">
-          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            Net owner profit
-          </p>
-          <p className="mt-1 text-[2rem] leading-10 font-semibold tracking-tight">
-            {formatRwf(data.totals.netOwnerProfit)}
-          </p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {formatRwf(data.totals.gross)} gross · {data.totals.cars}{" "}
-            {data.totals.cars === 1 ? "car" : "cars"} · {formatRwf(average)} avg
-          </p>
-        </div>
-      ) : null}
+      <div
+        className={cn("grid gap-5", loading ? "opacity-60" : "")}
+        aria-busy={loading}
+        aria-live="polite"
+      >
+        {loading ? (
+          <p className="text-sm text-muted-foreground">Loading report…</p>
+        ) : null}
 
-      {pendingAmount > 0 ? (
-        <Link
-          href="/dashboard/workers"
-          className="flex min-h-12 items-center justify-between gap-3 bg-card px-4 py-3 text-sm dark:bg-secondary"
-        >
-          <span className="inline-flex items-center gap-2">
-            <span className="size-2 bg-foreground" aria-hidden="true" />
-            {formatRwf(pendingAmount)} pending
-            {data.pendingWorkers > 0
-              ? ` from ${data.pendingWorkers} ${
-                  data.pendingWorkers === 1 ? "worker" : "workers"
-                }`
-              : " remittances"}
-          </span>
-          <ChevronRight
-            className="size-4 text-muted-foreground"
-            aria-hidden="true"
-          />
-        </Link>
-      ) : null}
-
-      {message ? <p className="text-sm">{message}</p> : null}
-
-      <section className="grid gap-2">
-        <h2 className="text-sm text-muted-foreground">Money flow</h2>
-        <div className="overflow-hidden bg-card dark:bg-secondary">
-          <MoneyRow label="Cash collected" value={formatRwf(data.totals.cash)} />
-          <MoneyRow
-            label="MoMo / Airtel"
-            value={formatRwf(data.totals.mobileMoney)}
-          />
-          <MoneyRow
-            label="Pending remittances"
-            value={formatRwf(data.totals.pendingRemittances)}
-          />
-          <MoneyRow
-            label="Worker earnings"
-            value={formatRwf(data.totals.workerEarnings)}
-          />
-          <MoneyRow
-            label="Expenses"
-            value={`- ${formatRwf(data.totals.expenses)}`}
-          />
-        </div>
-      </section>
-
-      <section className="grid gap-2">
-        <h2 className="text-sm text-muted-foreground">By vehicle</h2>
-        <div className="overflow-hidden bg-card dark:bg-secondary">
-          {data.categories.map((category, index) => (
-            <div
-              key={category.name}
-              className={cn("px-4 py-3", index > 0 ? "border-t border-border" : "")}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <p className="font-medium">
-                  {category.name} · {category.cars}{" "}
-                  {category.cars === 1 ? "car" : "cars"}
-                </p>
-                <p className="font-medium">{formatRwf(category.charged)}</p>
-              </div>
-              <div className="mt-2 h-1.5 bg-muted">
-                <div
-                  className="h-full bg-foreground"
-                  style={{
-                    width: `${
-                      maxCharged > 0
-                        ? Math.max(8, (category.charged / maxCharged) * 100)
-                        : 0
-                    }%`,
-                  }}
-                />
-              </div>
-            </div>
-          ))}
-          {data.categories.length === 0 ? (
-            <p className="px-4 py-4 text-sm text-muted-foreground">
-              {isSingleDay
-                ? "No washes on this date."
-                : "No washes in this period."}
+        {view.isOwner ? (
+          <div className="bg-card px-4 py-4 dark:bg-secondary">
+            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Net owner profit
             </p>
-          ) : null}
-        </div>
-      </section>
+            {loading ? (
+              <div className="mt-2 h-10 w-48 animate-pulse bg-muted" />
+            ) : (
+              <p className="mt-1 text-[2rem] leading-10 font-semibold tracking-tight">
+                {formatRwf(view.totals.netOwnerProfit)}
+              </p>
+            )}
+            {loading ? (
+              <div className="mt-3 h-4 w-56 animate-pulse bg-muted" />
+            ) : (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {formatRwf(view.totals.gross)} gross · {view.totals.cars}{" "}
+                {view.totals.cars === 1 ? "car" : "cars"} · {formatRwf(average)}{" "}
+                avg
+              </p>
+            )}
+          </div>
+        ) : null}
 
-      <section className="grid gap-2">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-sm text-muted-foreground">Expenses</h2>
-          {isSingleDay ? (
-            <button
-              type="button"
-              onClick={() => setLogOpen(true)}
-              className="inline-flex min-h-9 items-center bg-card px-3 text-sm font-medium dark:bg-secondary"
-            >
-              + Log
-            </button>
-          ) : null}
-        </div>
-        <div className="overflow-hidden bg-card dark:bg-secondary">
-          {data.expenses.map((expense, index) => (
-            <button
-              key={expense.id}
-              type="button"
-              onClick={() => setSelectedExpenseId(expense.id)}
-              className={cn(
-                "flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3 text-left",
-                index > 0 ? "border-t border-border" : ""
-              )}
-            >
-              <span className="min-w-0">
-                <span className="block font-medium">
-                  {REPORT_EXPENSE_LABELS[expense.type]}
-                </span>
-                <span className="mt-0.5 block truncate text-sm text-muted-foreground">
-                  {expenseDetail(expense, isSingleDay)}
-                </span>
-              </span>
-              <span className="flex shrink-0 items-center gap-2">
-                <span className="text-sm font-medium">
-                  - {formatRwf(expense.amount)}
-                </span>
-                <ChevronRight
-                  className="size-4 text-muted-foreground"
-                  aria-hidden="true"
+        {!loading && pendingAmount > 0 ? (
+          <Link
+            href="/dashboard/workers"
+            className="flex min-h-12 items-center justify-between gap-3 bg-card px-4 py-3 text-sm dark:bg-secondary"
+          >
+            <span className="inline-flex items-center gap-2">
+              <span className="size-2 bg-foreground" aria-hidden="true" />
+              {formatRwf(pendingAmount)} pending
+              {view.pendingWorkers > 0
+                ? ` from ${view.pendingWorkers} ${
+                    view.pendingWorkers === 1 ? "worker" : "workers"
+                  }`
+                : " remittances"}
+            </span>
+            <ChevronRight
+              className="size-4 text-muted-foreground"
+              aria-hidden="true"
+            />
+          </Link>
+        ) : null}
+
+        {message ? <p className="text-sm">{message}</p> : null}
+
+        <section className="grid gap-2">
+          <h2 className="text-sm text-muted-foreground">Money flow</h2>
+          <div className="overflow-hidden bg-card dark:bg-secondary">
+            {loading ? (
+              <>
+                <SkeletonRow />
+                <SkeletonRow />
+                <SkeletonRow />
+                <SkeletonRow />
+                <SkeletonRow />
+                <SkeletonRow />
+              </>
+            ) : (
+              <>
+                <MoneyRow
+                  label="Worker earnings"
+                  value={formatRwf(view.totals.workerEarnings)}
                 />
-              </span>
-            </button>
-          ))}
-          {data.expenses.length === 0 ? (
-            <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-              {isSingleDay
-                ? data.from === today
-                  ? "No expenses logged today."
-                  : "No expenses logged on this date."
-                : "No expenses in this period."}
-            </p>
-          ) : null}
-        </div>
-      </section>
+                <MoneyRow
+                  label="Owner cut"
+                  value={formatRwf(view.totals.ownerCut)}
+                />
+                {view.isOwner ? (
+                  <MoneyRow
+                    label="Owner collected"
+                    value={formatRwf(view.totals.ownerCollected)}
+                  />
+                ) : null}
+                <MoneyRow
+                  label="Cash collected"
+                  value={formatRwf(view.totals.cash)}
+                />
+                <MoneyRow
+                  label="MoMo / Airtel"
+                  value={formatRwf(view.totals.mobileMoney)}
+                />
+                <MoneyRow
+                  label="Pending remittances"
+                  value={formatRwf(view.totals.pendingRemittances)}
+                />
+                {view.totals.unpaidCounter > 0 ? (
+                  <MoneyRow
+                    label="Unpaid at counter"
+                    value={formatRwf(view.totals.unpaidCounter)}
+                  />
+                ) : null}
+                <MoneyRow
+                  label="Expenses"
+                  value={`- ${formatRwf(view.totals.expenses)}`}
+                />
+              </>
+            )}
+          </div>
+        </section>
+
+        <section className="grid gap-2">
+          <h2 className="text-sm text-muted-foreground">By vehicle</h2>
+          <div className="overflow-hidden bg-card dark:bg-secondary">
+            {loading ? (
+              <>
+                <SkeletonRow />
+                <SkeletonRow />
+              </>
+            ) : (
+              <>
+                {view.categories.map((category, index) => (
+                  <div
+                    key={category.name}
+                    className={cn(
+                      "px-4 py-3",
+                      index > 0 ? "border-t border-border" : ""
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="font-medium">
+                        {category.name} · {category.cars}{" "}
+                        {category.cars === 1 ? "car" : "cars"}
+                      </p>
+                      <p className="font-medium">
+                        {formatRwf(category.charged)}
+                      </p>
+                    </div>
+                    <div className="mt-2 h-1.5 bg-muted">
+                      <div
+                        className="h-full bg-foreground"
+                        style={{
+                          width: `${
+                            maxCharged > 0
+                              ? Math.max(
+                                  8,
+                                  (category.charged / maxCharged) * 100
+                                )
+                              : 0
+                          }%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+                {view.categories.length === 0 ? (
+                  <p className="px-4 py-4 text-sm text-muted-foreground">
+                    {isSingleDay
+                      ? "No washes on this date."
+                      : "No washes in this period."}
+                  </p>
+                ) : null}
+              </>
+            )}
+          </div>
+        </section>
+
+        <section className="grid gap-2">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm text-muted-foreground">Expenses</h2>
+            {isSingleDay && !loading ? (
+              <button
+                type="button"
+                onClick={() => setLogOpen(true)}
+                className="inline-flex min-h-9 items-center bg-card px-3 text-sm font-medium dark:bg-secondary"
+              >
+                + Log
+              </button>
+            ) : null}
+          </div>
+          <div className="overflow-hidden bg-card dark:bg-secondary">
+            {loading ? (
+              <>
+                <SkeletonRow />
+                <SkeletonRow />
+              </>
+            ) : (
+              <>
+                {view.expenses.map((expense, index) => (
+                  <button
+                    key={expense.id}
+                    type="button"
+                    onClick={() => setSelectedExpenseId(expense.id)}
+                    className={cn(
+                      "flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3 text-left",
+                      index > 0 ? "border-t border-border" : ""
+                    )}
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-medium">
+                        {REPORT_EXPENSE_LABELS[expense.type]}
+                      </span>
+                      <span className="mt-0.5 block truncate text-sm text-muted-foreground">
+                        {expenseDetail(expense, isSingleDay)}
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className="text-sm font-medium">
+                        - {formatRwf(expense.amount)}
+                      </span>
+                      <ChevronRight
+                        className="size-4 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </button>
+                ))}
+                {view.expenses.length === 0 ? (
+                  <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                    {isSingleDay
+                      ? view.from === today
+                        ? "No expenses logged today."
+                        : "No expenses logged on this date."
+                      : "No expenses in this period."}
+                  </p>
+                ) : null}
+              </>
+            )}
+          </div>
+        </section>
+      </div>
 
       <LogExpenseSheet
         open={logOpen}
-        workers={data.workers}
-        occurredOn={data.from}
+        workers={view.workers}
+        occurredOn={view.from}
         onClose={() => setLogOpen(false)}
         onSaved={() => {
           setLogOpen(false)
@@ -469,7 +639,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
       <ExpenseDetailSheet
         expense={selectedExpense}
         workerName={
-          data.workers.find((worker) => worker.id === selectedExpense?.workerId)
+          view.workers.find((worker) => worker.id === selectedExpense?.workerId)
             ?.name
         }
         onClose={() => setSelectedExpenseId(null)}
@@ -489,6 +659,15 @@ function MoneyRow({ label, value }: { label: string; value: string }) {
     <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 first:border-t-0">
       <p>{label}</p>
       <p className="font-medium">{value}</p>
+    </div>
+  )
+}
+
+function SkeletonRow() {
+  return (
+    <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 first:border-t-0">
+      <div className="h-4 w-28 animate-pulse bg-muted" />
+      <div className="h-4 w-20 animate-pulse bg-muted" />
     </div>
   )
 }
@@ -686,7 +865,9 @@ function ExpenseDetailSheet({
             ) : null}
             <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-3">
               <p className="text-sm text-muted-foreground">Logged</p>
-              <p className="font-medium">{formatKigaliTime(expense.createdAt)}</p>
+              <p className="font-medium">
+                {formatKigaliTime(expense.createdAt)}
+              </p>
             </div>
           </div>
           <button

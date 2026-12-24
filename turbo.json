@@ -22,6 +22,10 @@
     "typecheck": {
       "dependsOn": ["^typecheck"]
     },
+    "test": {
+      "dependsOn": ["^test"],
+      "cache": false
+    },
     "dev": {
       "cache": false,
       "persistent": true
