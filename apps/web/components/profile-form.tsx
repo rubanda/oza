@@ -168,6 +168,11 @@ export function ProfileForm({
           const confirmPassword = String(formData.get("confirmPassword") ?? "")
           setPasswordMessage(null)
 
+          if (newPassword.length < 8) {
+            setPasswordMessage("Use at least 8 characters.")
+            return
+          }
+
           if (newPassword !== confirmPassword) {
             setPasswordMessage("New passwords do not match.")
             return
@@ -188,6 +193,7 @@ export function ProfileForm({
           }
         }}
         id="profile-password"
+        noValidate
       >
         <div>
           <h2 className="text-base font-medium">Password</h2>
@@ -211,7 +217,6 @@ export function ProfileForm({
             name="newPassword"
             autoComplete="new-password"
             required
-            minLength={8}
           />
         </div>
         <div className="grid gap-2">
@@ -221,7 +226,6 @@ export function ProfileForm({
             name="confirmPassword"
             autoComplete="new-password"
             required
-            minLength={8}
           />
         </div>
         {passwordMessage ? (

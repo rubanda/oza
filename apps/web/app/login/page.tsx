@@ -2,6 +2,7 @@ import { redirect } from "next/navigation"
 
 import { AuthForm } from "@/components/auth-form"
 import { AuthShell } from "@/components/auth-shell"
+import { shouldShowPilotLogin } from "@/lib/pilot-login"
 import { getSession, postAuthPath } from "@/lib/session"
 
 export default async function LoginPage() {
@@ -10,7 +11,7 @@ export default async function LoginPage() {
 
   return (
     <AuthShell>
-      <AuthForm mode="login" />
+      <AuthForm mode="login" showPilotLogin={shouldShowPilotLogin()} />
     </AuthShell>
   )
 }
