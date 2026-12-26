@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "tsx db/migrate.ts",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -12,8 +13,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:push": "drizzle-kit push",
+    "db:migrate": "tsx db/migrate.ts",
     "db:seed": "tsx db/seed.ts",
-    "db:setup": "drizzle-kit push && tsx db/seed.ts"
+    "db:setup": "tsx db/migrate.ts && tsx db/seed.ts"
   },
   "dependencies": {
     "@workspace/ui": "workspace:*",

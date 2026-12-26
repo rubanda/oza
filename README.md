@@ -23,7 +23,7 @@ cp .env.example apps/web/.env
 createdb oza
 ```
 
-3. Install, push schema, and seed:
+3. Install, apply migrations, and seed:
 
 ```bash
 pnpm install
@@ -53,8 +53,9 @@ The seed creates **Oza Pilot Kigali**, three workers, Small Car / SUV / Big Truc
 
 - `pnpm dev` — start the web app
 - `pnpm db:push` — push the Drizzle schema
+- `pnpm db:migrate` — apply checked-in Drizzle SQL migrations
 - `pnpm db:seed` — seed the pilot car wash
-- `pnpm build` — production build
+- `pnpm build` — production build (runs migrations first when `DATABASE_URL` is set)
 - `pnpm lint` / `pnpm typecheck`
 
 ## Docker

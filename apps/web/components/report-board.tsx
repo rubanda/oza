@@ -15,12 +15,12 @@ import { Input, Label, Select } from "@/components/ui/field"
 import { EXPENSE_LABELS } from "@/lib/constants"
 import {
   addKigaliDays,
+  customRangeBounds,
   formatKigaliDate,
   formatKigaliPeriod,
   formatKigaliTime,
   formatKigaliWeekdayDate,
   kigaliToday,
-  lastKigaliDays,
   resolveReportRange,
   type ReportRange,
 } from "@/lib/dates"
@@ -51,6 +51,8 @@ type ReportData = {
     cars: number
     cash: number
     mobileMoney: number
+    creditCollected: number
+    remittedCollected: number
     pendingRemittances: number
     unpaidCounter: number
     expenses: number
@@ -110,18 +112,6 @@ function reportHref(
 
 function reportRangeKey(range: ReportRange, from: string, to: string) {
   return `${range}|${from}|${to}`
-}
-
-function customDefaultBounds(
-  range: ReportRange,
-  from: string,
-  to: string,
-  today: string
-) {
-  if (range === "today") {
-    return lastKigaliDays(7, today)
-  }
-  return { from, to }
 }
 
 function expenseDetail(expense: ReportExpense, isSingleDay: boolean) {
@@ -215,6 +205,12 @@ export function ReportBoard({ data }: { data: ReportData }) {
       `Owner collected: ${formatRwf(view.totals.ownerCollected)}`,
       `Cash: ${formatRwf(view.totals.cash)}`,
       `MoMo/Airtel: ${formatRwf(view.totals.mobileMoney)}`,
+      ...(view.totals.creditCollected > 0
+        ? [`Credit: ${formatRwf(view.totals.creditCollected)}`]
+        : []),
+      ...(view.totals.remittedCollected > 0
+        ? [`Remitted: ${formatRwf(view.totals.remittedCollected)}`]
+        : []),
       `Pending remittances: ${formatRwf(view.totals.pendingRemittances)}`,
       `Expenses: ${formatRwf(view.totals.expenses)}`,
     ]
@@ -246,7 +242,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
 
   function goToRange(range: ReportRange) {
     if (range === "custom") {
-      const bounds = customDefaultBounds(view.range, view.from, view.to, today)
+      const bounds = customRangeBounds(view.range, view.from, view.to, today)
       navigate(
         reportHref("custom", bounds.from, bounds.to),
         reportRangeKey("custom", bounds.from, bounds.to)
@@ -476,14 +472,45 @@ export function ReportBoard({ data }: { data: ReportData }) {
                     value={formatRwf(view.totals.ownerCollected)}
                   />
                 ) : null}
-                <MoneyRow
-                  label="Cash collected"
-                  value={formatRwf(view.totals.cash)}
-                />
-                <MoneyRow
-                  label="MoMo / Airtel"
-                  value={formatRwf(view.totals.mobileMoney)}
-                />
+                {view.isOwner ? (
+                  <>
+                    <MoneyRow
+                      label="Cash collected"
+                      value={formatRwf(view.totals.cash)}
+                      indent
+                    />
+                    <MoneyRow
+                      label="MoMo / Airtel"
+                      value={formatRwf(view.totals.mobileMoney)}
+                      indent
+                    />
+                    {view.totals.creditCollected > 0 ? (
+                      <MoneyRow
+                        label="Credit collected"
+                        value={formatRwf(view.totals.creditCollected)}
+                        indent
+                      />
+                    ) : null}
+                    {view.totals.remittedCollected > 0 ? (
+                      <MoneyRow
+                        label="Remitted"
+                        value={formatRwf(view.totals.remittedCollected)}
+                        indent
+                      />
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <MoneyRow
+                      label="Cash collected"
+                      value={formatRwf(view.totals.cash)}
+                    />
+                    <MoneyRow
+                      label="MoMo / Airtel"
+                      value={formatRwf(view.totals.mobileMoney)}
+                    />
+                  </>
+                )}
                 <MoneyRow
                   label="Pending remittances"
                   value={formatRwf(view.totals.pendingRemittances)}
@@ -660,10 +687,20 @@ export function ReportBoard({ data }: { data: ReportData }) {
   )
 }
 
-function MoneyRow({ label, value }: { label: string; value: string }) {
+function MoneyRow({
+  label,
+  value,
+  indent = false,
+}: {
+  label: string
+  value: string
+  indent?: boolean
+}) {
   return (
     <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 first:border-t-0">
-      <p>{label}</p>
+      <p className={indent ? "pl-4 text-muted-foreground" : undefined}>
+        {label}
+      </p>
       <p className="font-medium">{value}</p>
     </div>
   )

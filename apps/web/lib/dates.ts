@@ -11,6 +11,18 @@ export function lastKigaliDays(days: number, today = kigaliToday()) {
   }
 }
 
+export function customRangeBounds(
+  currentRange: ReportRange,
+  currentFrom: string,
+  currentTo: string,
+  today = kigaliToday()
+) {
+  if (currentRange === "custom") {
+    return { from: currentFrom, to: currentTo }
+  }
+  return lastKigaliDays(7, today)
+}
+
 export type ReportRangeParams = {
   range?: string | string[]
   date?: string | string[]

@@ -29,6 +29,8 @@ export type ReportTotals = {
   cars: number
   cash: number
   mobileMoney: number
+  creditCollected: number
+  remittedCollected: number
   pendingRemittances: number
   unpaidCounter: number
   expenses: number
@@ -60,23 +62,41 @@ export function workerShareTotal(
     .reduce((sum, assignment) => sum + assignment.shareAmount, 0)
 }
 
-export function jobOwnerCut(job: ReportJobInput, workerShares: number) {
-  if (job.settlementMode === "PAY_AT_COUNTER") {
-    return job.chargedAmount - workerShares
-  }
-  return job.ownerExpectedCut
+export function reconciledOwnerCut(
+  chargedAmount: number,
+  workerShares: number
+) {
+  return chargedAmount - workerShares
 }
 
-export function jobOwnerCollected(job: ReportJobInput, workerShares: number) {
-  if (job.status === "VOIDED") return 0
+export function jobOwnerCut(job: ReportJobInput, workerShares: number) {
+  return reconciledOwnerCut(job.chargedAmount, workerShares)
+}
+
+export function isOwnerCutCollected(job: ReportJobInput) {
+  if (job.status === "VOIDED") return false
 
   if (job.settlementMode === "PAY_AT_COUNTER") {
     return isCounterPaymentCollected(job.paymentStatus)
-      ? job.chargedAmount - workerShares
-      : 0
   }
 
-  return isWashRemitted(job) ? job.ownerExpectedCut : 0
+  return isWashRemitted(job)
+}
+
+export function jobOwnerCollected(job: ReportJobInput, workerShares: number) {
+  return isOwnerCutCollected(job) ? jobOwnerCut(job, workerShares) : 0
+}
+
+export function collectedOwnerBucket(
+  job: ReportJobInput
+): "cash" | "mobileMoney" | "creditCollected" | "remittedCollected" | null {
+  if (!isOwnerCutCollected(job)) return null
+  if (job.paymentStatus === "CASH") return "cash"
+  if (job.paymentStatus === "MOMO" || job.paymentStatus === "AIRTEL_MONEY") {
+    return "mobileMoney"
+  }
+  if (job.paymentStatus === "CREDIT") return "creditCollected"
+  return "remittedCollected"
 }
 
 export function computeReportTotals(
@@ -93,16 +113,10 @@ export function computeReportTotals(
     activeIds.has(assignment.washJobId)
   )
 
-  const cash = activeJobs
-    .filter((job) => job.paymentStatus === "CASH")
-    .reduce((sum, job) => sum + job.chargedAmount, 0)
-  const mobileMoney = activeJobs
-    .filter(
-      (job) =>
-        job.paymentStatus === "MOMO" || job.paymentStatus === "AIRTEL_MONEY"
-    )
-    .reduce((sum, job) => sum + job.chargedAmount, 0)
-
+  let cash = 0
+  let mobileMoney = 0
+  let creditCollected = 0
+  let remittedCollected = 0
   let pendingRemittances = 0
   let unpaidCounter = 0
   let ownerCut = 0
@@ -115,8 +129,14 @@ export function computeReportTotals(
     ownerCut += cut
     ownerCollected += collected
 
+    const bucket = collectedOwnerBucket(job)
+    if (bucket === "cash") cash += collected
+    if (bucket === "mobileMoney") mobileMoney += collected
+    if (bucket === "creditCollected") creditCollected += collected
+    if (bucket === "remittedCollected") remittedCollected += collected
+
     if (job.settlementMode === "OWNER_CUT" && !isWashRemitted(job)) {
-      pendingRemittances += job.ownerExpectedCut
+      pendingRemittances += cut
     }
 
     if (
@@ -154,6 +174,8 @@ export function computeReportTotals(
       cars: activeJobs.length,
       cash,
       mobileMoney,
+      creditCollected,
+      remittedCollected,
       pendingRemittances,
       unpaidCounter,
       expenses: expenseTotal,
@@ -169,10 +191,16 @@ export function computeReportTotals(
 
 export function reportTotalsReconcile(totals: ReportTotals) {
   return (
+    totals.gross === totals.workerEarnings + totals.ownerCut &&
     totals.ownerCut ===
       totals.ownerCollected +
         totals.pendingRemittances +
         totals.unpaidCounter &&
+    totals.ownerCollected ===
+      totals.cash +
+        totals.mobileMoney +
+        totals.creditCollected +
+        totals.remittedCollected &&
     totals.netOwnerProfit === totals.ownerCollected - totals.expenses
   )
 }
