@@ -299,7 +299,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
   }
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-5">
+    <div className="mx-auto flex max-w-3xl flex-col gap-5 pb-6 md:pb-0">
       <div className="flex items-start justify-between gap-3">
         <h1 className="text-[1.75rem] leading-9 font-medium tracking-tight sm:text-[2rem] sm:leading-10">
           {requestedRange === "today" ? "Daily report" : "Report"}
@@ -566,7 +566,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
               <button
                 type="button"
                 onClick={() => setLogOpen(true)}
-                className="inline-flex min-h-9 items-center bg-card px-3 text-sm font-medium dark:bg-secondary"
+                className="inline-flex min-h-12 items-center bg-card px-3 text-sm font-medium dark:bg-secondary"
               >
                 + Log
               </button>

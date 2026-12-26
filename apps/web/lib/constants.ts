@@ -9,6 +9,17 @@ export const PAYMENT_STATUSES = [
   "CREDIT",
   "REMITTED",
 ] as const
+export const CONFIGURABLE_PAYMENT_METHODS = [
+  "CASH",
+  "MOMO",
+  "AIRTEL_MONEY",
+  "CREDIT",
+] as const
+export const DEFAULT_ENABLED_PAYMENT_METHODS = [
+  "CASH",
+  "MOMO",
+  "AIRTEL_MONEY",
+] as const
 export const WASH_STATUSES = ["IN_PROGRESS", "DONE", "VOIDED"] as const
 export const EXPENSE_TYPES = [
   "SOAP",

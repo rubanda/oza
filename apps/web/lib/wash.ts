@@ -1,5 +1,8 @@
 import { PAYMENT_LABELS } from "@/lib/constants"
 
+export const STALE_WASH_HOURS = 3
+export const STALE_WASH_MS = STALE_WASH_HOURS * 60 * 60 * 1000
+
 export function isWashRemitted(job: {
   paymentStatus: string
   remittedAt?: Date | string | null
@@ -44,14 +47,37 @@ export function washPaymentLine(job: {
   return method
 }
 
-export function shortWorkerNames(workers: { workerName: string }[]) {
-  return (
-    workers
-      .map((worker) => worker.workerName.trim().split(/\s+/)[0] ?? worker.workerName)
-      .join(", ") || "No worker"
-  )
-}
-
 export function fullWorkerNames(workers: { workerName: string }[]) {
   return workers.map((worker) => worker.workerName).join(", ") || "No worker"
+}
+
+export function washStartedAtMs(startedAt: Date | string) {
+  return typeof startedAt === "string"
+    ? new Date(startedAt).getTime()
+    : startedAt.getTime()
+}
+
+export function isStaleWash(
+  job: {
+    status: string
+    paymentStatus: string
+    startedAt: Date | string
+  },
+  now = Date.now()
+) {
+  if (job.status === "VOIDED") return false
+  if (now - washStartedAtMs(job.startedAt) < STALE_WASH_MS) return false
+  if (job.status === "IN_PROGRESS") return true
+  return job.paymentStatus === "UNPAID" || job.paymentStatus === "CREDIT"
+}
+
+export function staleWashLabel(job: {
+  status: string
+  paymentStatus: string
+}) {
+  if (job.status === "IN_PROGRESS") return "Overdue"
+  if (job.paymentStatus === "UNPAID" || job.paymentStatus === "CREDIT") {
+    return "Stale unpaid"
+  }
+  return "Stale"
 }

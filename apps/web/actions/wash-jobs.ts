@@ -5,6 +5,7 @@ import { z } from "zod"
 
 import { db } from "@/db"
 import {
+  carWashes,
   vehicleCategories,
   vehicles,
   washJobs,
@@ -18,6 +19,10 @@ import {
   WASH_STATUSES,
 } from "@/lib/constants"
 import { createId } from "@/lib/ids"
+import {
+  isPaymentMethodAllowed,
+  parseEnabledPaymentMethods,
+} from "@/lib/payment-methods"
 import { normalizePlate } from "@/lib/plate"
 import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireCarWashSession } from "@/lib/session"
@@ -96,6 +101,21 @@ export async function createWashJob(input: unknown) {
     .limit(1)
 
   if (!category) return fail("Choose a vehicle category.")
+
+  const [carWash] = await db
+    .select({ enabledPaymentMethods: carWashes.enabledPaymentMethods })
+    .from(carWashes)
+    .where(eq(carWashes.id, carWashId))
+    .limit(1)
+
+  if (
+    !isPaymentMethodAllowed(
+      parsed.data.paymentStatus,
+      parseEnabledPaymentMethods(carWash?.enabledPaymentMethods)
+    )
+  ) {
+    return fail("That payment method is turned off in Settings.")
+  }
 
   const workerIds = parsed.data.workerShares.map((share) => share.workerId)
   const uniqueWorkerIds = new Set(workerIds)
@@ -248,6 +268,22 @@ export async function updatePaymentStatus(input: unknown) {
 
   if (!job) return fail("Wash not found.")
   if (job.status === "VOIDED") return fail("Voided washes cannot be updated.")
+
+  const [carWash] = await db
+    .select({ enabledPaymentMethods: carWashes.enabledPaymentMethods })
+    .from(carWashes)
+    .where(eq(carWashes.id, carWashId))
+    .limit(1)
+
+  if (
+    !isPaymentMethodAllowed(
+      parsed.data.paymentStatus,
+      parseEnabledPaymentMethods(carWash?.enabledPaymentMethods),
+      job.paymentStatus
+    )
+  ) {
+    return fail("That payment method is turned off in Settings.")
+  }
 
   const now = new Date()
   await db

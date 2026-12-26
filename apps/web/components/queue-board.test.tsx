@@ -49,7 +49,7 @@ describe("QueueBoard void confirmation", () => {
 
     render(<QueueBoard jobs={[paidRemittedJob]} isOwner />)
 
-    await user.click(screen.getByRole("button", { name: "Done (1)" }))
+    await user.click(screen.getByRole("tab", { name: "Done (1)" }))
     await user.click(screen.getByRole("button", { name: /RAB 123 A/i }))
     await user.click(screen.getByRole("button", { name: "Void wash" }))
 
@@ -76,7 +76,7 @@ describe("QueueBoard void confirmation", () => {
 
     render(<QueueBoard jobs={[paidRemittedJob]} isOwner />)
 
-    await user.click(screen.getByRole("button", { name: "Done (1)" }))
+    await user.click(screen.getByRole("tab", { name: "Done (1)" }))
     await user.click(screen.getByRole("button", { name: /RAB 123 A/i }))
     await user.click(screen.getByRole("button", { name: "Void wash" }))
     const dialog = screen.getByRole("alertdialog", { name: "Void this wash?" })
@@ -86,5 +86,42 @@ describe("QueueBoard void confirmation", () => {
       washJobId: "job-1",
       status: "VOIDED",
     })
+  })
+})
+
+describe("QueueBoard polish", () => {
+  it("flags a stale unpaid wash and uses the full worker name", () => {
+    const startedAt = new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString()
+    render(
+      <QueueBoard
+        jobs={[
+          {
+            ...paidRemittedJob,
+            status: "IN_PROGRESS",
+            paymentStatus: "UNPAID",
+            remittedAt: null,
+            startedAt,
+            workers: [{ workerName: "Jean Bosco", shareAmount: 1500 }],
+          },
+        ]}
+        isOwner
+      />
+    )
+
+    expect(screen.getByText("Overdue")).toBeTruthy()
+    expect(screen.getByText(/Jean Bosco/)).toBeTruthy()
+    expect(screen.getByText("Washes still in progress")).toBeTruthy()
+  })
+
+  it("does not repeat Owner cut remitted as both label and status", async () => {
+    const user = userEvent.setup()
+    render(<QueueBoard jobs={[paidRemittedJob]} isOwner />)
+
+    await user.click(screen.getByRole("tab", { name: "Done (1)" }))
+    await user.click(screen.getByRole("button", { name: /RAB 123 A/i }))
+
+    expect(screen.getAllByText("Owner's cut").length).toBeGreaterThan(0)
+    expect(screen.getByText(/Remitted ·/)).toBeTruthy()
+    expect(screen.queryByText("Owner cut remitted")).toBeNull()
   })
 })

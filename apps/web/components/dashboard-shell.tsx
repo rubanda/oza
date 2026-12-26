@@ -75,6 +75,7 @@ function pageTitle(pathname: string) {
   if (pathname.startsWith("/dashboard/workers")) return "Workers"
   if (pathname.startsWith("/dashboard/report")) return "Report"
   if (pathname.startsWith("/dashboard/equipment")) return "Equipment"
+  if (pathname.startsWith("/dashboard/settings/payments")) return "Payment methods"
   if (pathname.startsWith("/dashboard/settings")) return "Settings"
   if (pathname.startsWith("/dashboard/profile")) return "Profile"
   return "Dashboard"
@@ -91,10 +92,12 @@ function CountBadge({
   value,
   tone = "muted",
   collapsed,
+  title,
 }: {
   value: number
   tone?: "muted" | "alert"
   collapsed?: boolean
+  title?: string
 }) {
   if (value <= 0) return null
   const label = value > 99 ? "99+" : String(value)
@@ -102,6 +105,7 @@ function CountBadge({
   if (collapsed) {
     return (
       <span
+        title={title}
         className={cn(
           "absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-medium",
           tone === "alert"
@@ -116,6 +120,7 @@ function CountBadge({
 
   return (
     <span
+      title={title}
       className={cn(
         "ml-auto flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-medium",
         tone === "alert"
@@ -135,6 +140,7 @@ function NavRow({
   active,
   collapsed,
   count,
+  countTitle,
   tone,
   tipWarm,
   onTip,
@@ -145,15 +151,21 @@ function NavRow({
   active: boolean
   collapsed: boolean
   count?: number
+  countTitle?: string
   tone?: "muted" | "alert"
   tipWarm: boolean
   onTip: () => void
 }) {
+  const accessibleName = count
+    ? `${label}, ${countTitle ?? `${count}`}`
+    : label
+
   return (
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      aria-label={collapsed ? label : undefined}
+      aria-label={collapsed || count ? accessibleName : undefined}
+      title={countTitle}
       onMouseEnter={onTip}
       onFocus={onTip}
       className={cn(
@@ -169,7 +181,12 @@ function NavRow({
       <Icon className="size-[18px] shrink-0 text-muted-foreground" />
       {collapsed ? null : <span className="truncate">{label}</span>}
       {count ? (
-        <CountBadge value={count} tone={tone} collapsed={collapsed} />
+        <CountBadge
+          value={count}
+          tone={tone}
+          collapsed={collapsed}
+          title={countTitle}
+        />
       ) : null}
       {collapsed ? (
         <span
@@ -180,7 +197,7 @@ function NavRow({
             tipWarm ? "delay-0" : "delay-300 group-hover/item:delay-300"
           )}
         >
-          {label}
+          {countTitle ? `${label} · ${countTitle}` : label}
         </span>
       ) : null}
     </Link>
@@ -328,6 +345,13 @@ function SidebarBody({
               active={pathname.startsWith(item.href)}
               collapsed={collapsed}
               count={"countKey" in item ? counts[item.countKey] : undefined}
+              countTitle={
+                "countKey" in item && item.countKey === "queue"
+                  ? `${counts.queue} ${counts.queue === 1 ? "wash" : "washes"} in progress`
+                  : "countKey" in item && item.countKey === "workers"
+                    ? `${counts.workers} active workers`
+                    : undefined
+              }
               tipWarm={tipWarm}
               onTip={markTip}
             />
@@ -348,6 +372,7 @@ function SidebarBody({
           active={equipmentActive}
           collapsed={collapsed}
           count={counts.equipment}
+          countTitle={`${counts.equipment} out of service`}
           tone="alert"
           tipWarm={tipWarm}
           onTip={markTip}
@@ -571,7 +596,7 @@ export function DashboardShell({
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] md:px-6 md:pb-8">
+        <main className="flex-1 px-4 py-6 pb-[calc(8rem+env(safe-area-inset-bottom,0px))] md:px-6 md:pb-8">
           {children}
         </main>
       </div>

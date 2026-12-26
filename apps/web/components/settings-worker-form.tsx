@@ -30,7 +30,11 @@ export function SettingsWorkerForm({
   const [message, setMessage] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [confirmDeactivate, setConfirmDeactivate] = useState(false)
+  const [commissionType, setCommissionType] = useState<
+    Worker["commissionType"]
+  >(worker?.commissionType ?? "DEFAULT")
   const isNew = !worker
+  const showCommissionValue = commissionType !== "DEFAULT"
 
   return (
     <>
@@ -43,8 +47,11 @@ export function SettingsWorkerForm({
             id: worker?.id,
             name: String(formData.get("name") ?? ""),
             phone: String(formData.get("phone") ?? ""),
-            commissionType: String(formData.get("commissionType") ?? "DEFAULT"),
-            commissionValue: Number(formData.get("commissionValue") ?? 0),
+            commissionType,
+            commissionValue:
+              commissionType === "DEFAULT"
+                ? 0
+                : Number(formData.get("commissionValue") ?? 0),
             isActive: isNew ? true : formData.get("isActive") === "on",
           })
           setPending(false)
@@ -93,26 +100,41 @@ export function SettingsWorkerForm({
           <Select
             id="commissionType"
             name="commissionType"
-            defaultValue={worker?.commissionType ?? "DEFAULT"}
+            value={commissionType}
             disabled={!isOwner}
+            onChange={(event) =>
+              setCommissionType(
+                event.target.value as Worker["commissionType"]
+              )
+            }
           >
             <option value="DEFAULT">Category default</option>
             <option value="PERCENT">Percent of charged</option>
             <option value="FIXED">Fixed RWF</option>
           </Select>
         </div>
-        <div className="grid gap-2">
-          <Label htmlFor="commissionValue">Commission value</Label>
-          <Input
-            id="commissionValue"
-            name="commissionValue"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            defaultValue={worker?.commissionValue ?? 0}
-            disabled={!isOwner}
-          />
-        </div>
+        {showCommissionValue ? (
+          <div className="grid gap-2">
+            <Label htmlFor="commissionValue">Commission value</Label>
+            <Input
+              id="commissionValue"
+              name="commissionValue"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              defaultValue={
+                worker?.commissionType === "DEFAULT"
+                  ? ""
+                  : (worker?.commissionValue ?? "")
+              }
+              disabled={!isOwner}
+            />
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Uses the worker share from the vehicle category.
+          </p>
+        )}
         {worker && isOwner ? (
           <label className="flex min-h-12 items-center gap-2 text-sm">
             <input

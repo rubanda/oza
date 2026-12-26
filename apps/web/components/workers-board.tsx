@@ -12,6 +12,7 @@ import { settleWorker } from "@/actions/workers"
 import { BottomSheet } from "@/components/bottom-sheet"
 import { Input } from "@/components/ui/field"
 import { formatAmount, formatRwf, parseRwfInput } from "@/lib/money"
+import { workerDayStatus, workerDayStatusLabel } from "@/lib/workers"
 
 type WorkerRow = {
   worker: { id: string; name: string; phone: string; isActive: boolean }
@@ -49,7 +50,7 @@ function workerDetail(row: WorkerRow) {
 function settleLabel(row: WorkerRow) {
   if (row.net < 0) return `Collect ${formatRwf(Math.abs(row.net))} & Settle`
   if (row.net > 0) return `Pay ${formatRwf(row.net)} & Settle`
-  return "Settled"
+  return workerDayStatusLabel(row) ?? "Settled"
 }
 
 export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
@@ -129,8 +130,9 @@ export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
       {visible.length > 0 ? (
         <div className="overflow-hidden bg-card dark:bg-secondary">
           {visible.map((row, index) => {
-            const collect = row.net < 0
-            const pay = row.net > 0
+            const status = workerDayStatus(row)
+            const collect = status === "collect"
+            const pay = status === "pay"
             return (
               <button
                 key={row.worker.id}
@@ -161,7 +163,7 @@ export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
                     </span>
                   ) : (
                     <span className="text-sm text-muted-foreground">
-                      Settled
+                      {workerDayStatusLabel(row)}
                     </span>
                   )}
                   <ChevronRight

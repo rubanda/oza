@@ -8,7 +8,7 @@ export default async function NewCategoryPage() {
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <SettingsBack href="/dashboard/settings/categories" label="Vehicle categories" />
+      <SettingsBack href="/dashboard/settings/categories" label="Wash services" />
       <PageHeader
         label="Settings"
         title="Add category"

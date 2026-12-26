@@ -87,6 +87,33 @@ export function validateEquipmentReading(input: {
   return null
 }
 
+export function equipmentMatchesQuery(
+  item: {
+    name: string
+    note: string
+    status: "IN_SERVICE" | "OUT_OF_SERVICE"
+    history?: { note: string }[]
+  },
+  query: string
+) {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return true
+
+  const statusLabel =
+    item.status === "OUT_OF_SERVICE" ? "out of service" : "in service"
+  const haystack = [
+    item.name,
+    item.note,
+    statusLabel,
+    item.status.toLowerCase().replaceAll("_", " "),
+    ...(item.history ?? []).map((event) => event.note),
+  ]
+    .join(" ")
+    .toLowerCase()
+
+  return haystack.includes(needle)
+}
+
 export function defaultEquipmentRows(carWashId: string) {
   return DEFAULT_EQUIPMENT.map((item) => ({
     id: createId(),
