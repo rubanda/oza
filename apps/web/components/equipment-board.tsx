@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { ChevronRight, Plus } from "lucide-react"
 
@@ -14,6 +14,7 @@ import {
   updateEquipmentOps,
 } from "@/actions/equipment"
 import { BottomSheet } from "@/components/bottom-sheet"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { PageHeader } from "@/components/site-format"
 import { Input, Label, Select, Textarea } from "@/components/ui/field"
 import { EQUIPMENT_STATUS_LABELS, EQUIPMENT_STATUSES } from "@/lib/constants"
@@ -49,12 +50,15 @@ export function EquipmentBoard({
   isOwner: boolean
 }) {
   const router = useRouter()
+  const [, startTransition] = useTransition()
   const [filter, setFilter] = useState<Filter>("all")
   const [message, setMessage] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [sheetMode, setSheetMode] = useState<SheetMode | null>(null)
 
-  const outCount = items.filter((item) => item.status === "OUT_OF_SERVICE").length
+  const outCount = items.filter(
+    (item) => item.status === "OUT_OF_SERVICE"
+  ).length
   const selected = items.find((item) => item.id === selectedId) ?? null
 
   const visible = useMemo(() => {
@@ -81,7 +85,9 @@ export function EquipmentBoard({
     setMessage(success)
     setSelectedId(null)
     setSheetMode(null)
-    router.refresh()
+    startTransition(() => {
+      router.refresh()
+    })
     return true
   }
 
@@ -394,6 +400,17 @@ function EquipmentEditForm({
   ) => Promise<boolean>
 }) {
   const [pending, setPending] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(false)
+
+  async function remove() {
+    setPending(true)
+    const ok = await onSaved(
+      await deactivateEquipment(item.id),
+      "Equipment removed."
+    )
+    setPending(false)
+    if (ok) setConfirmRemove(false)
+  }
 
   return (
     <form
@@ -461,17 +478,27 @@ function EquipmentEditForm({
         variant="secondary"
         className="min-h-12"
         disabled={pending}
-        onClick={async () => {
-          setPending(true)
-          const ok = await onSaved(
-            await deactivateEquipment(item.id),
-            "Equipment removed."
-          )
-          if (!ok) setPending(false)
-        }}
+        onClick={() => setConfirmRemove(true)}
       >
         Remove
       </Button>
+      <ConfirmDialog
+        open={confirmRemove}
+        title="Remove this equipment?"
+        description={item.name}
+        confirmLabel="Remove"
+        pending={pending}
+        pendingLabel="Removing..."
+        onCancel={() => {
+          if (!pending) setConfirmRemove(false)
+        }}
+        onConfirm={remove}
+      >
+        <p className="text-sm text-muted-foreground">
+          This hides the item from the equipment list. Status history for this
+          item will no longer appear on the board.
+        </p>
+      </ConfirmDialog>
     </form>
   )
 }

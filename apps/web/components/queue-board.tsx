@@ -12,6 +12,7 @@ import {
   updateWashStatus,
 } from "@/actions/wash-jobs"
 import { BottomSheet } from "@/components/bottom-sheet"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { EquipmentAlert } from "@/components/equipment-alert"
 import { elapsedLabel } from "@/lib/dates"
 import { formatRwf } from "@/lib/money"
@@ -24,12 +25,7 @@ import {
 } from "@/lib/wash"
 
 type PaymentStatus =
-  | "UNPAID"
-  | "CASH"
-  | "MOMO"
-  | "AIRTEL_MONEY"
-  | "CREDIT"
-  | "REMITTED"
+  "UNPAID" | "CASH" | "MOMO" | "AIRTEL_MONEY" | "CREDIT" | "REMITTED"
 
 type QueueJob = {
   id: string
@@ -88,8 +84,10 @@ export function QueueBoard({
 
   const counts = useMemo(
     () => ({
-      active: optimisticJobs.filter((job) => matchesFilter(job, "active")).length,
-      unpaid: optimisticJobs.filter((job) => matchesFilter(job, "unpaid")).length,
+      active: optimisticJobs.filter((job) => matchesFilter(job, "active"))
+        .length,
+      unpaid: optimisticJobs.filter((job) => matchesFilter(job, "unpaid"))
+        .length,
       done: optimisticJobs.filter((job) => matchesFilter(job, "done")).length,
       all: optimisticJobs.length,
     }),
@@ -227,6 +225,7 @@ export function QueueBoard({
       )}
 
       <WashDetailSheet
+        key={selected?.id ?? "none"}
         job={selected}
         isOwner={isOwner}
         onClose={() => setSelectedId(null)}
@@ -256,6 +255,14 @@ function WashDetailSheet({
     job?.paymentStatus === "REMITTED" ? null : job?.paymentStatus
   const canEdit = job != null && job.status !== "VOIDED"
   const showRemittance = job?.settlementMode === "OWNER_CUT"
+  const [confirmVoid, setConfirmVoid] = useState(false)
+  const [voidPending, setVoidPending] = useState(false)
+  const paid = job != null && job.paymentStatus !== "UNPAID"
+  const voidWarnings = [
+    job?.status === "DONE" ? "This wash is already marked done." : null,
+    paid ? "This wash is already marked as paid." : null,
+    remitted ? "The owner cut has already been remitted." : null,
+  ].filter((warning): warning is string => Boolean(warning))
 
   return (
     <BottomSheet
@@ -285,14 +292,11 @@ function WashDetailSheet({
                 variant="secondary"
                 className="min-h-12 w-full text-base"
                 onClick={() =>
-                  onRun(
-                    job.id,
-                    { status: "IN_PROGRESS" },
-                    () =>
-                      updateWashStatus({
-                        washJobId: job.id,
-                        status: "IN_PROGRESS",
-                      })
+                  onRun(job.id, { status: "IN_PROGRESS" }, () =>
+                    updateWashStatus({
+                      washJobId: job.id,
+                      status: "IN_PROGRESS",
+                    })
                   )
                 }
               >
@@ -303,12 +307,7 @@ function WashDetailSheet({
               <button
                 type="button"
                 className="min-h-12 w-full text-sm font-medium text-[#b42318] dark:text-red-400"
-                onClick={() => {
-                  onRun(job.id, { status: "VOIDED" }, () =>
-                    updateWashStatus({ washJobId: job.id, status: "VOIDED" })
-                  )
-                  onClose()
-                }}
+                onClick={() => setConfirmVoid(true)}
               >
                 Void wash
               </button>
@@ -348,7 +347,9 @@ function WashDetailSheet({
           <div className="grid grid-cols-2 overflow-hidden bg-muted">
             <div className="px-3 py-3">
               <p className="text-sm text-muted-foreground">Charged</p>
-              <p className="mt-0.5 font-medium">{formatRwf(job.chargedAmount)}</p>
+              <p className="mt-0.5 font-medium">
+                {formatRwf(job.chargedAmount)}
+              </p>
             </div>
             <div className="border-l border-border px-3 py-3">
               <p className="text-sm text-muted-foreground">
@@ -458,6 +459,50 @@ function WashDetailSheet({
           ) : null}
         </div>
       ) : null}
+      <ConfirmDialog
+        open={confirmVoid && job != null}
+        title="Void this wash?"
+        description={
+          job
+            ? `${formatPlate(job.plate)} · ${job.categoryName} · ${formatRwf(job.chargedAmount)}`
+            : undefined
+        }
+        confirmLabel="Void wash"
+        pending={voidPending}
+        pendingLabel="Voiding..."
+        onCancel={() => {
+          if (!voidPending) setConfirmVoid(false)
+        }}
+        onConfirm={() => {
+          if (!job) return
+          setVoidPending(true)
+          onRun(job.id, { status: "VOIDED" }, async () => {
+            const result = await updateWashStatus({
+              washJobId: job.id,
+              status: "VOIDED",
+            })
+            setVoidPending(false)
+            if (result.ok) {
+              setConfirmVoid(false)
+              onClose()
+            }
+            return result
+          })
+        }}
+      >
+        {voidWarnings.length > 0 ? (
+          <div className="grid gap-1 bg-muted px-3 py-3 text-sm">
+            {voidWarnings.map((warning) => (
+              <p key={warning}>{warning}</p>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Voiding removes this wash from totals, worker balances, and the
+            active queue.
+          </p>
+        )}
+      </ConfirmDialog>
     </BottomSheet>
   )
 }

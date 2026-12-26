@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 
 import { Button } from "@workspace/ui/components/button"
@@ -11,6 +11,7 @@ import {
   updateProfileName,
   updateProfilePhoto,
 } from "@/actions/profile"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Input, Label, PasswordInput } from "@/components/ui/field"
 import { UserAvatar } from "@/components/user-avatar"
 import { fileToProfilePhoto } from "@/lib/profile-photo"
@@ -25,9 +26,11 @@ export function ProfileForm({
   image: string | null
 }) {
   const router = useRouter()
+  const [, startTransition] = useTransition()
   const fileRef = useRef<HTMLInputElement>(null)
   const [photo, setPhoto] = useState(image)
   const [photoMessage, setPhotoMessage] = useState<string | null>(null)
+  const [confirmRemovePhoto, setConfirmRemovePhoto] = useState(false)
   const [nameMessage, setNameMessage] = useState<string | null>(null)
   const [passwordMessage, setPasswordMessage] = useState<string | null>(null)
   const [photoPending, setPhotoPending] = useState(false)
@@ -47,7 +50,9 @@ export function ProfileForm({
         setPhotoMessage(result.error)
       } else {
         setPhotoMessage("Photo saved.")
-        router.refresh()
+        startTransition(() => {
+          router.refresh()
+        })
       }
     } catch (error) {
       setPhoto(image)
@@ -91,19 +96,7 @@ export function ProfileForm({
                   variant="ghost"
                   className="min-h-12"
                   disabled={photoPending}
-                  onClick={async () => {
-                    setPhotoPending(true)
-                    setPhotoMessage(null)
-                    const result = await removeProfilePhoto()
-                    setPhotoPending(false)
-                    if (!result.ok) {
-                      setPhotoMessage(result.error)
-                      return
-                    }
-                    setPhoto(null)
-                    setPhotoMessage("Photo removed.")
-                    router.refresh()
-                  }}
+                  onClick={() => setConfirmRemovePhoto(true)}
                 >
                   Remove
                 </Button>
@@ -131,7 +124,11 @@ export function ProfileForm({
           )
           setNamePending(false)
           setNameMessage(result.ok ? "Name saved." : result.error)
-          if (result.ok) router.refresh()
+          if (result.ok) {
+            startTransition(() => {
+              router.refresh()
+            })
+          }
         }}
       >
         <div className="grid gap-2">
@@ -237,6 +234,34 @@ export function ProfileForm({
           {passwordPending ? "Saving..." : "Change password"}
         </Button>
       </form>
+      <ConfirmDialog
+        open={confirmRemovePhoto}
+        title="Remove this photo?"
+        description="Your profile will go back to the default avatar."
+        confirmLabel="Remove photo"
+        pending={photoPending}
+        pendingLabel="Removing..."
+        onCancel={() => {
+          if (!photoPending) setConfirmRemovePhoto(false)
+        }}
+        onConfirm={async () => {
+          setPhotoPending(true)
+          setPhotoMessage(null)
+          const result = await removeProfilePhoto()
+          setPhotoPending(false)
+          if (!result.ok) {
+            setConfirmRemovePhoto(false)
+            setPhotoMessage(result.error)
+            return
+          }
+          setPhoto(null)
+          setConfirmRemovePhoto(false)
+          setPhotoMessage("Photo removed.")
+          startTransition(() => {
+            router.refresh()
+          })
+        }}
+      />
     </div>
   )
 }

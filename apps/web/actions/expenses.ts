@@ -1,7 +1,6 @@
 "use server"
 
 import { and, eq } from "drizzle-orm"
-import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { db } from "@/db"
@@ -10,6 +9,7 @@ import { fail, ok } from "@/lib/action-result"
 import { EXPENSE_TYPES } from "@/lib/constants"
 import { kigaliToday } from "@/lib/dates"
 import { createId } from "@/lib/ids"
+import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireCarWashSession } from "@/lib/session"
 
 const expenseSchema = z.object({
@@ -57,9 +57,7 @@ export async function createExpense(input: unknown) {
     createdByUserId: user.id,
   })
 
-  revalidatePath("/dashboard", "layout")
-  revalidatePath("/dashboard/report")
-  revalidatePath("/dashboard/workers")
+  revalidateDashboard()
   return ok(undefined)
 }
 
@@ -72,7 +70,10 @@ export async function deleteExpense(input: unknown) {
     .select()
     .from(expenses)
     .where(
-      and(eq(expenses.id, parsed.data.expenseId), eq(expenses.carWashId, carWashId))
+      and(
+        eq(expenses.id, parsed.data.expenseId),
+        eq(expenses.carWashId, carWashId)
+      )
     )
     .limit(1)
 
@@ -82,8 +83,6 @@ export async function deleteExpense(input: unknown) {
     .delete(expenses)
     .where(and(eq(expenses.id, expense.id), eq(expenses.carWashId, carWashId)))
 
-  revalidatePath("/dashboard", "layout")
-  revalidatePath("/dashboard/report")
-  revalidatePath("/dashboard/workers")
+  revalidateDashboard()
   return ok(undefined)
 }

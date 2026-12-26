@@ -1,0 +1,81 @@
+import "dotenv/config"
+
+import { eq } from "drizzle-orm"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+
+const carWashId = "test-category-pricing-wash"
+
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+  refresh: vi.fn(),
+}))
+
+vi.mock("@/lib/session", () => ({
+  requireOwnerSession: async () => ({
+    carWashId,
+    isOwner: true,
+    user: { id: "owner-test" },
+  }),
+  requireCarWashSession: async () => ({
+    carWashId,
+    isOwner: true,
+    user: { id: "owner-test" },
+  }),
+}))
+
+import { saveCategory } from "@/actions/settings"
+import { db } from "@/db"
+import { carWashes, vehicleCategories } from "@/db/schema"
+import { CATEGORY_SPLIT_MESSAGE } from "@/lib/category-pricing"
+
+async function cleanup() {
+  await db
+    .delete(vehicleCategories)
+    .where(eq(vehicleCategories.carWashId, carWashId))
+  await db.delete(carWashes).where(eq(carWashes.id, carWashId))
+}
+
+describe("saveCategory split validation", () => {
+  beforeAll(async () => {
+    await cleanup()
+    await db.insert(carWashes).values({
+      id: carWashId,
+      name: "Category Pricing Test",
+      location: "Kigali",
+    })
+  })
+
+  afterAll(async () => {
+    await cleanup()
+  })
+
+  it("rejects a split that does not add up to the base price", async () => {
+    const result = await saveCategory({
+      name: "Bad Split",
+      basePrice: 3000,
+      ownerCutAmount: 1000,
+      workerDefaultShare: 1500,
+    })
+
+    expect(result).toEqual({ ok: false, error: CATEGORY_SPLIT_MESSAGE })
+  })
+
+  it("saves a category when owner cut plus worker share equals base price", async () => {
+    const result = await saveCategory({
+      name: "Good Split",
+      basePrice: 3000,
+      ownerCutAmount: 1500,
+      workerDefaultShare: 1500,
+    })
+
+    expect(result.ok).toBe(true)
+
+    const [saved] = await db
+      .select()
+      .from(vehicleCategories)
+      .where(eq(vehicleCategories.carWashId, carWashId))
+
+    expect(saved?.name).toBe("Good Split")
+    expect(saved?.basePrice).toBe(3000)
+  })
+})

@@ -1,11 +1,11 @@
 "use server"
 
 import { headers } from "next/headers"
-import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { fail, ok } from "@/lib/action-result"
 import { auth } from "@/lib/auth"
+import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireCarWashSession } from "@/lib/session"
 
 const nameSchema = z.string().trim().min(2).max(80)
@@ -20,8 +20,7 @@ const passwordSchema = z.object({
 })
 
 function refreshProfile() {
-  revalidatePath("/dashboard", "layout")
-  revalidatePath("/dashboard/profile")
+  revalidateDashboard()
 }
 
 function authErrorMessage(error: unknown, fallback: string) {
@@ -36,7 +35,11 @@ function authErrorMessage(error: unknown, fallback: string) {
           ? String(error.code)
           : ""
     if (code === "INVALID_PASSWORD") return "Current password is incorrect."
-    if ("message" in error && typeof error.message === "string" && error.message) {
+    if (
+      "message" in error &&
+      typeof error.message === "string" &&
+      error.message
+    ) {
       return error.message
     }
   }
@@ -103,7 +106,9 @@ export async function changeProfilePassword(input: unknown) {
   await requireCarWashSession()
   const parsed = passwordSchema.safeParse(input)
   if (!parsed.success) {
-    return fail("Use your current password and a new password of at least 8 characters.")
+    return fail(
+      "Use your current password and a new password of at least 8 characters."
+    )
   }
 
   try {
