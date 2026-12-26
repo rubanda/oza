@@ -16,11 +16,17 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { EquipmentAlert } from "@/components/equipment-alert"
 import { elapsedLabel } from "@/lib/dates"
 import { formatRwf } from "@/lib/money"
+import {
+  parseEnabledPaymentMethods,
+  washPaymentOptions,
+  type ConfigurablePaymentMethod,
+} from "@/lib/payment-methods"
 import { formatPlate } from "@/lib/plate"
 import {
   fullWorkerNames,
+  isStaleWash,
   isWashRemitted,
-  shortWorkerNames,
+  staleWashLabel,
   washPaymentLine,
 } from "@/lib/wash"
 
@@ -42,14 +48,13 @@ type QueueJob = {
 }
 
 type Filter = "active" | "unpaid" | "done" | "all"
-type CollectablePayment = "UNPAID" | "CASH" | "MOMO" | "AIRTEL_MONEY"
 
-const PAYMENT_OPTIONS: { value: CollectablePayment; label: string }[] = [
-  { value: "UNPAID", label: "Unpaid" },
-  { value: "CASH", label: "Cash" },
-  { value: "MOMO", label: "MoMo" },
-  { value: "AIRTEL_MONEY", label: "Airtel" },
-]
+const FILTER_HELP: Record<Filter, string> = {
+  active: "Washes still in progress",
+  unpaid: "Washes that still need payment",
+  done: "Washes marked done today",
+  all: "Every wash logged today, including voided",
+}
 
 function isUnpaid(job: QueueJob) {
   return job.paymentStatus === "UNPAID" || job.paymentStatus === "CREDIT"
@@ -66,10 +71,12 @@ export function QueueBoard({
   jobs,
   isOwner,
   outOfService = [],
+  enabledPaymentMethods = parseEnabledPaymentMethods(undefined),
 }: {
   jobs: QueueJob[]
   isOwner: boolean
   outOfService?: { id: string; name: string }[]
+  enabledPaymentMethods?: ConfigurablePaymentMethod[]
 }) {
   const router = useRouter()
   const [filter, setFilter] = useState<Filter>("active")
@@ -128,35 +135,47 @@ export function QueueBoard({
           Queue
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Today&apos;s washes, payments, and remittances.
+          Today&apos;s washes, payments, and remittances. The sidebar Queue
+          count is washes still in progress.
         </p>
       </div>
 
       <EquipmentAlert items={outOfService} />
 
-      <div className="grid grid-cols-4 gap-1 bg-muted p-1">
-        {(
-          [
-            ["active", "Active", counts.active],
-            ["unpaid", "Unpaid", counts.unpaid],
-            ["done", "Done", counts.done],
-            ["all", "All", counts.all],
-          ] as const
-        ).map(([value, label, count]) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => setFilter(value)}
-            className={cn(
-              "min-h-11 px-1 text-sm font-medium",
-              filter === value
-                ? "bg-card text-foreground dark:bg-background"
-                : "text-muted-foreground"
-            )}
-          >
-            {label} ({count})
-          </button>
-        ))}
+      <div className="grid gap-2">
+        <div
+          className="grid grid-cols-4 gap-1 bg-muted p-1"
+          role="tablist"
+          aria-label="Queue filters"
+        >
+          {(
+            [
+              ["active", "Active", counts.active],
+              ["unpaid", "Unpaid", counts.unpaid],
+              ["done", "Done", counts.done],
+              ["all", "All", counts.all],
+            ] as const
+          ).map(([value, label, count]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={filter === value}
+              aria-label={`${label} (${count})`}
+              title={FILTER_HELP[value]}
+              onClick={() => setFilter(value)}
+              className={cn(
+                "min-h-11 px-1 text-sm font-medium",
+                filter === value
+                  ? "bg-card text-foreground dark:bg-background"
+                  : "text-muted-foreground"
+              )}
+            >
+              {label} ({count})
+            </button>
+          ))}
+        </div>
+        <p className="text-sm text-muted-foreground">{FILTER_HELP[filter]}</p>
       </div>
 
       {error ? <p className="text-sm">{error}</p> : null}
@@ -167,6 +186,7 @@ export function QueueBoard({
         <div className="overflow-hidden bg-card dark:bg-secondary">
           {visible.map((job, index) => {
             const unpaid = isUnpaid(job)
+            const stale = isStaleWash(job)
             return (
               <div
                 key={job.id}
@@ -185,9 +205,14 @@ export function QueueBoard({
                       {formatPlate(job.plate)}
                     </span>
                     <span className="mt-0.5 block truncate text-sm text-muted-foreground">
-                      {job.categoryName} · {shortWorkerNames(job.workers)} ·{" "}
+                      {job.categoryName} · {fullWorkerNames(job.workers)} ·{" "}
                       {elapsedLabel(job.startedAt)}
                     </span>
+                    {stale ? (
+                      <span className="mt-1 inline-flex min-h-6 items-center bg-primary px-2 text-xs font-medium text-primary-foreground">
+                        {staleWashLabel(job)}
+                      </span>
+                    ) : null}
                   </span>
                   <span className="shrink-0 text-right">
                     <span className="block text-sm font-medium">
@@ -230,6 +255,7 @@ export function QueueBoard({
         isOwner={isOwner}
         onClose={() => setSelectedId(null)}
         onRun={run}
+        enabledPaymentMethods={enabledPaymentMethods}
       />
     </div>
   )
@@ -240,6 +266,7 @@ function WashDetailSheet({
   isOwner,
   onClose,
   onRun,
+  enabledPaymentMethods,
 }: {
   job: QueueJob | null
   isOwner: boolean
@@ -249,7 +276,12 @@ function WashDetailSheet({
     patch: Partial<QueueJob>,
     action: () => Promise<{ ok: boolean; error?: string }>
   ) => void
+  enabledPaymentMethods: ConfigurablePaymentMethod[]
 }) {
+  const paymentOptions = washPaymentOptions(
+    enabledPaymentMethods,
+    job?.paymentStatus
+  )
   const remitted = job ? isWashRemitted(job) : false
   const selectedPayment =
     job?.paymentStatus === "REMITTED" ? null : job?.paymentStatus
@@ -327,6 +359,12 @@ function WashDetailSheet({
                 {job.categoryName} · {fullWorkerNames(job.workers)} ·{" "}
                 {elapsedLabel(job.startedAt)}
               </p>
+              {isStaleWash(job) ? (
+                <p className="mt-2 text-sm font-medium">
+                  {staleWashLabel(job)} · started {elapsedLabel(job.startedAt)}{" "}
+                  ago
+                </p>
+              ) : null}
             </div>
             <span
               className={cn(
@@ -365,8 +403,13 @@ function WashDetailSheet({
 
           <div className="grid gap-2">
             <p className="text-sm text-muted-foreground">Payment</p>
-            <div className="grid grid-cols-4 gap-1 bg-muted p-1">
-              {PAYMENT_OPTIONS.map((option) => {
+            <div
+              className={cn(
+                "grid gap-1 bg-muted p-1",
+                paymentOptions.length > 4 ? "grid-cols-3" : "grid-cols-4"
+              )}
+            >
+              {paymentOptions.map((option) => {
                 const selected = selectedPayment === option.value
                 return (
                   <button
@@ -413,8 +456,9 @@ function WashDetailSheet({
           {showRemittance ? (
             <div className="flex items-center justify-between gap-3 bg-muted px-3 py-3">
               <div>
-                <p className="font-medium">Owner cut remitted</p>
+                <p className="font-medium">Owner&apos;s cut</p>
                 <p className="text-sm text-muted-foreground">
+                  {remitted ? "Remitted" : "Not remitted"} ·{" "}
                   {formatRwf(job.ownerExpectedCut)}
                 </p>
               </div>
@@ -453,7 +497,11 @@ function WashDetailSheet({
                       : "translate-x-0 bg-foreground"
                   )}
                 />
-                <span className="sr-only">Owner cut remitted</span>
+                <span className="sr-only">
+                  {remitted
+                    ? "Owner's cut is remitted"
+                    : "Mark owner's cut as remitted"}
+                </span>
               </button>
             </div>
           ) : null}

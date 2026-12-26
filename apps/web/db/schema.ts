@@ -59,6 +59,9 @@ export const carWashes = pgTable("car_washes", {
   defaultSettlementMode: settlementModeEnum("default_settlement_mode")
     .notNull()
     .default("PAY_AT_COUNTER"),
+  enabledPaymentMethods: text("enabled_payment_methods")
+    .notNull()
+    .default("CASH,MOMO,AIRTEL_MONEY"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -375,6 +378,36 @@ export const equipment = pgTable(
   ]
 )
 
+export const equipmentEvents = pgTable(
+  "equipment_events",
+  {
+    id: text("id").primaryKey(),
+    carWashId: text("car_wash_id")
+      .notNull()
+      .references(() => carWashes.id, { onDelete: "cascade" }),
+    equipmentId: text("equipment_id")
+      .notNull()
+      .references(() => equipment.id, { onDelete: "cascade" }),
+    status: equipmentStatusEnum("status").notNull(),
+    note: text("note").notNull().default(""),
+    readingValue: integer("reading_value"),
+    createdByUserId: text("created_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("equipment_events_car_wash_id_idx").on(table.carWashId),
+    index("equipment_events_equipment_id_idx").on(table.equipmentId),
+    index("equipment_events_equipment_created_idx").on(
+      table.equipmentId,
+      table.createdAt
+    ),
+  ]
+)
+
 export const carWashesRelations = relations(carWashes, ({ many }) => ({
   users: many(user),
   workers: many(workers),
@@ -383,6 +416,7 @@ export const carWashesRelations = relations(carWashes, ({ many }) => ({
   washJobs: many(washJobs),
   expenses: many(expenses),
   equipment: many(equipment),
+  equipmentEvents: many(equipmentEvents),
 }))
 
 export const userRelations = relations(user, ({ one, many }) => ({
@@ -491,7 +525,7 @@ export const expensesRelations = relations(expenses, ({ one }) => ({
   }),
 }))
 
-export const equipmentRelations = relations(equipment, ({ one }) => ({
+export const equipmentRelations = relations(equipment, ({ one, many }) => ({
   carWash: one(carWashes, {
     fields: [equipment.carWashId],
     references: [carWashes.id],
@@ -500,7 +534,26 @@ export const equipmentRelations = relations(equipment, ({ one }) => ({
     fields: [equipment.updatedByUserId],
     references: [user.id],
   }),
+  events: many(equipmentEvents),
 }))
+
+export const equipmentEventsRelations = relations(
+  equipmentEvents,
+  ({ one }) => ({
+    carWash: one(carWashes, {
+      fields: [equipmentEvents.carWashId],
+      references: [carWashes.id],
+    }),
+    equipment: one(equipment, {
+      fields: [equipmentEvents.equipmentId],
+      references: [equipment.id],
+    }),
+    createdBy: one(user, {
+      fields: [equipmentEvents.createdByUserId],
+      references: [user.id],
+    }),
+  })
+)
 
 export const schema = {
   carWashes,
@@ -515,6 +568,7 @@ export const schema = {
   washWorkers,
   expenses,
   equipment,
+  equipmentEvents,
   carWashesRelations,
   userRelations,
   sessionRelations,
@@ -526,4 +580,5 @@ export const schema = {
   washWorkersRelations,
   expensesRelations,
   equipmentRelations,
+  equipmentEventsRelations,
 }

@@ -18,12 +18,21 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { PageHeader } from "@/components/site-format"
 import { Input, Label, Select, Textarea } from "@/components/ui/field"
 import { EQUIPMENT_STATUS_LABELS, EQUIPMENT_STATUSES } from "@/lib/constants"
-import { formatKigaliTime } from "@/lib/dates"
+import { formatKigaliDate, formatKigaliTime } from "@/lib/dates"
 import {
+  equipmentMatchesQuery,
   formatEquipmentReading,
   parseEquipmentReading,
   readingToInputValue,
 } from "@/lib/equipment"
+
+type EquipmentHistoryEvent = {
+  id: string
+  status: "IN_SERVICE" | "OUT_OF_SERVICE"
+  note: string
+  readingValue: number | null
+  createdAt: string
+}
 
 type EquipmentItem = {
   id: string
@@ -35,6 +44,7 @@ type EquipmentItem = {
   status: "IN_SERVICE" | "OUT_OF_SERVICE"
   note: string
   updatedAt: string
+  history: EquipmentHistoryEvent[]
 }
 
 type Filter = "all" | "out"
@@ -52,6 +62,7 @@ export function EquipmentBoard({
   const router = useRouter()
   const [, startTransition] = useTransition()
   const [filter, setFilter] = useState<Filter>("all")
+  const [query, setQuery] = useState("")
   const [message, setMessage] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [sheetMode, setSheetMode] = useState<SheetMode | null>(null)
@@ -68,11 +79,12 @@ export function EquipmentBoard({
       }
       return a.name.localeCompare(b.name)
     })
-    if (filter === "out") {
-      return ranked.filter((item) => item.status === "OUT_OF_SERVICE")
-    }
-    return ranked
-  }, [filter, items])
+    const filtered =
+      filter === "out"
+        ? ranked.filter((item) => item.status === "OUT_OF_SERVICE")
+        : ranked
+    return filtered.filter((item) => equipmentMatchesQuery(item, query))
+  }, [filter, items, query])
 
   async function refresh(
     result: { ok: boolean; error?: string },
@@ -129,6 +141,17 @@ export function EquipmentBoard({
 
       {message ? <p className="text-sm">{message}</p> : null}
 
+      <div className="grid gap-2">
+        <Label htmlFor="equipment-search">Search equipment</Label>
+        <Input
+          id="equipment-search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Name, note, or status"
+          autoComplete="off"
+        />
+      </div>
+
       <div className="grid grid-cols-2 gap-2">
         {(
           [
@@ -175,7 +198,9 @@ export function EquipmentBoard({
 
       {visible.length === 0 && items.length > 0 ? (
         <p className="text-sm text-muted-foreground">
-          Nothing is out of service.
+          {query.trim()
+            ? "No equipment matches that search."
+            : "Nothing is out of service."}
         </p>
       ) : null}
 
@@ -295,7 +320,7 @@ function EquipmentOpsForm({
   ) => Promise<boolean>
 }) {
   const [status, setStatus] = useState(item.status)
-  const [note, setNote] = useState(item.note)
+  const [note, setNote] = useState("")
   const [reading, setReading] = useState(
     readingToInputValue(item.readingValue, item.readingDecimals)
   )
@@ -340,7 +365,7 @@ function EquipmentOpsForm({
       ) : null}
 
       <div className="grid gap-2">
-        <Label htmlFor={`note-${item.id}`}>Note</Label>
+        <Label htmlFor={`note-${item.id}`}>Add maintenance note</Label>
         <Textarea
           id={`note-${item.id}`}
           value={note}
@@ -352,7 +377,48 @@ function EquipmentOpsForm({
         />
       </div>
 
-      {error ? <p className="text-sm">{error}</p> : null}
+      <div className="grid gap-2">
+        <p className="text-sm font-medium">Maintenance history</p>
+        {item.history.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No maintenance notes yet.
+          </p>
+        ) : (
+          <ol className="overflow-hidden bg-muted">
+            {item.history.map((event, index) => (
+              <li
+                key={event.id}
+                className={cn(
+                  "px-3 py-3",
+                  index > 0 ? "border-t border-border" : ""
+                )}
+              >
+                <p className="text-sm font-medium">
+                  {EQUIPMENT_STATUS_LABELS[event.status]}
+                  {event.note ? ` · ${event.note}` : ""}
+                </p>
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  {formatKigaliDate(event.createdAt)} ·{" "}
+                  {formatKigaliTime(event.createdAt)}
+                  {item.tracksReading
+                    ? ` · ${formatEquipmentReading(
+                        event.readingValue,
+                        item.readingDecimals,
+                        item.readingUnit
+                      )}`
+                    : ""}
+                </p>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+
+      {error ? (
+        <p className="text-sm" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       <Button
         type="button"
@@ -360,6 +426,12 @@ function EquipmentOpsForm({
         disabled={pending}
         onClick={async () => {
           setError(null)
+          const nextNote = note.trim() || item.note
+          if (status === "OUT_OF_SERVICE" && !nextNote) {
+            setError("Add a note explaining why this item is out of service.")
+            return
+          }
+
           let readingValue: number | null | undefined
           if (item.tracksReading) {
             const parsed = parseEquipmentReading(reading, item.readingDecimals)
@@ -375,7 +447,7 @@ function EquipmentOpsForm({
             await updateEquipmentOps({
               id: item.id,
               status,
-              note,
+              note: nextNote,
               readingValue,
             }),
             `${item.name} updated.`
@@ -386,6 +458,63 @@ function EquipmentOpsForm({
         {pending ? "Saving..." : "Save update"}
       </Button>
     </div>
+  )
+}
+
+function ReadingFields({
+  idPrefix,
+  tracksReading,
+  readingUnit,
+  readingDecimals,
+  onTracksReadingChange,
+  onReadingUnitChange,
+  onReadingDecimalsChange,
+}: {
+  idPrefix: string
+  tracksReading: boolean
+  readingUnit: string
+  readingDecimals: number
+  onTracksReadingChange: (value: boolean) => void
+  onReadingUnitChange: (value: string) => void
+  onReadingDecimalsChange: (value: number) => void
+}) {
+  return (
+    <>
+      <label className="flex min-h-12 items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={tracksReading}
+          onChange={(event) => onTracksReadingChange(event.target.checked)}
+        />
+        Track a reading
+      </label>
+      {tracksReading ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-2">
+            <Label htmlFor={`${idPrefix}-unit`}>Unit</Label>
+            <Input
+              id={`${idPrefix}-unit`}
+              value={readingUnit}
+              onChange={(event) => onReadingUnitChange(event.target.value)}
+              placeholder="% or bar"
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`${idPrefix}-decimals`}>Decimals</Label>
+            <Select
+              id={`${idPrefix}-decimals`}
+              value={String(readingDecimals)}
+              onChange={(event) =>
+                onReadingDecimalsChange(Number(event.target.value))
+              }
+            >
+              <option value="0">Whole number</option>
+              <option value="1">One decimal</option>
+            </Select>
+          </div>
+        </div>
+      ) : null}
+    </>
   )
 }
 
@@ -401,6 +530,11 @@ function EquipmentEditForm({
 }) {
   const [pending, setPending] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const [name, setName] = useState(item.name)
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [tracksReading, setTracksReading] = useState(item.tracksReading)
+  const [readingUnit, setReadingUnit] = useState(item.readingUnit)
+  const [readingDecimals, setReadingDecimals] = useState(item.readingDecimals)
 
   async function remove() {
     setPending(true)
@@ -415,16 +549,21 @@ function EquipmentEditForm({
   return (
     <form
       className="grid gap-4"
-      action={async (formData) => {
-        const tracksReading = formData.get("tracksReading") === "on"
+      onSubmit={async (event) => {
+        event.preventDefault()
+        if (!name.trim()) {
+          setNameError("Enter an equipment name.")
+          return
+        }
+        setNameError(null)
         setPending(true)
         const ok = await onSaved(
           await saveEquipment({
             id: item.id,
-            name: String(formData.get("name") ?? ""),
+            name,
             tracksReading,
-            readingUnit: String(formData.get("readingUnit") ?? ""),
-            readingDecimals: Number(formData.get("readingDecimals") ?? 0),
+            readingUnit,
+            readingDecimals,
           }),
           "Equipment saved."
         )
@@ -435,41 +574,28 @@ function EquipmentEditForm({
         <Label htmlFor={`edit-name-${item.id}`}>Name</Label>
         <Input
           id={`edit-name-${item.id}`}
-          name="name"
-          defaultValue={item.name}
-          required
+          value={name}
+          onChange={(event) => {
+            setName(event.target.value)
+            if (nameError) setNameError(null)
+          }}
+          aria-invalid={Boolean(nameError)}
         />
+        {nameError ? (
+          <p className="text-sm" role="alert">
+            {nameError}
+          </p>
+        ) : null}
       </div>
-      <label className="flex min-h-12 items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          name="tracksReading"
-          defaultChecked={item.tracksReading}
-        />
-        Track a reading
-      </label>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="grid gap-2">
-          <Label htmlFor={`edit-unit-${item.id}`}>Unit</Label>
-          <Input
-            id={`edit-unit-${item.id}`}
-            name="readingUnit"
-            defaultValue={item.readingUnit}
-            placeholder="% or bar"
-          />
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor={`edit-decimals-${item.id}`}>Decimals</Label>
-          <Select
-            id={`edit-decimals-${item.id}`}
-            name="readingDecimals"
-            defaultValue={String(item.readingDecimals)}
-          >
-            <option value="0">Whole number</option>
-            <option value="1">One decimal</option>
-          </Select>
-        </div>
-      </div>
+      <ReadingFields
+        idPrefix={`edit-${item.id}`}
+        tracksReading={tracksReading}
+        readingUnit={readingUnit}
+        readingDecimals={readingDecimals}
+        onTracksReadingChange={setTracksReading}
+        onReadingUnitChange={setReadingUnit}
+        onReadingDecimalsChange={setReadingDecimals}
+      />
       <Button type="submit" className="min-h-12" disabled={pending}>
         {pending ? "Saving..." : "Save item"}
       </Button>
@@ -512,19 +638,29 @@ function EquipmentAddForm({
   ) => Promise<boolean>
 }) {
   const [pending, setPending] = useState(false)
+  const [name, setName] = useState("")
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [tracksReading, setTracksReading] = useState(false)
+  const [readingUnit, setReadingUnit] = useState("")
+  const [readingDecimals, setReadingDecimals] = useState(0)
 
   return (
     <form
       className="grid gap-4"
-      action={async (formData) => {
-        const tracksReading = formData.get("tracksReading") === "on"
+      onSubmit={async (event) => {
+        event.preventDefault()
+        if (!name.trim()) {
+          setNameError("Enter an equipment name.")
+          return
+        }
+        setNameError(null)
         setPending(true)
         const ok = await onSaved(
           await saveEquipment({
-            name: String(formData.get("name") ?? ""),
+            name,
             tracksReading,
-            readingUnit: String(formData.get("readingUnit") ?? ""),
-            readingDecimals: Number(formData.get("readingDecimals") ?? 0),
+            readingUnit,
+            readingDecimals,
           }),
           "Equipment added."
         )
@@ -533,25 +669,31 @@ function EquipmentAddForm({
     >
       <div className="grid gap-2">
         <Label htmlFor="new-name">Name</Label>
-        <Input id="new-name" name="name" placeholder="Water tank" required />
+        <Input
+          id="new-name"
+          value={name}
+          onChange={(event) => {
+            setName(event.target.value)
+            if (nameError) setNameError(null)
+          }}
+          placeholder="Water tank"
+          aria-invalid={Boolean(nameError)}
+        />
+        {nameError ? (
+          <p className="text-sm" role="alert">
+            {nameError}
+          </p>
+        ) : null}
       </div>
-      <label className="flex min-h-12 items-center gap-2 text-sm">
-        <input type="checkbox" name="tracksReading" />
-        Track a reading
-      </label>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="grid gap-2">
-          <Label htmlFor="new-unit">Unit</Label>
-          <Input id="new-unit" name="readingUnit" placeholder="% or bar" />
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="new-decimals">Decimals</Label>
-          <Select id="new-decimals" name="readingDecimals" defaultValue="0">
-            <option value="0">Whole number</option>
-            <option value="1">One decimal</option>
-          </Select>
-        </div>
-      </div>
+      <ReadingFields
+        idPrefix="new"
+        tracksReading={tracksReading}
+        readingUnit={readingUnit}
+        readingDecimals={readingDecimals}
+        onTracksReadingChange={setTracksReading}
+        onReadingUnitChange={setReadingUnit}
+        onReadingDecimalsChange={setReadingDecimals}
+      />
       <Button type="submit" className="min-h-12" disabled={pending}>
         {pending ? "Adding..." : "Add equipment"}
       </Button>

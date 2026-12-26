@@ -13,6 +13,12 @@ import { EquipmentAlert } from "@/components/equipment-alert"
 import { Input, Label } from "@/components/ui/field"
 import { PAYMENT_LABELS, SETTLEMENT_LABELS } from "@/lib/constants"
 import { formatRwf, parseRwfInput } from "@/lib/money"
+import {
+  parseEnabledPaymentMethods,
+  washPaymentOptions,
+  type ConfigurablePaymentMethod,
+  type WashPaymentOption,
+} from "@/lib/payment-methods"
 import { formatPlate, normalizePlate } from "@/lib/plate"
 import { calculateWorkerShares } from "@/lib/shares"
 
@@ -44,15 +50,8 @@ type VehicleHit = {
   categoryName: string | null
 }
 
-type PaymentStatus = "UNPAID" | "CASH" | "MOMO" | "AIRTEL_MONEY"
+type PaymentStatus = WashPaymentOption
 type SettlementMode = "OWNER_CUT" | "PAY_AT_COUNTER"
-
-const PAYMENT_OPTIONS: { value: PaymentStatus; label: string }[] = [
-  { value: "UNPAID", label: "Unpaid" },
-  { value: "CASH", label: "Cash" },
-  { value: "MOMO", label: "MoMo" },
-  { value: "AIRTEL_MONEY", label: "Airtel" },
-]
 
 export function NewWashForm({
   categories,
@@ -61,6 +60,7 @@ export function NewWashForm({
   suggestedWorkerIds,
   defaultSettlementMode,
   outOfService = [],
+  enabledPaymentMethods = parseEnabledPaymentMethods(undefined),
 }: {
   categories: Category[]
   workers: Worker[]
@@ -68,7 +68,9 @@ export function NewWashForm({
   suggestedWorkerIds: string[]
   defaultSettlementMode: SettlementMode
   outOfService?: { id: string; name: string }[]
+  enabledPaymentMethods?: ConfigurablePaymentMethod[]
 }) {
+  const paymentOptions = washPaymentOptions(enabledPaymentMethods)
   const router = useRouter()
   const [, startTransition] = useTransition()
   const defaultCategory = categories[0]
@@ -746,7 +748,7 @@ export function NewWashForm({
         onClose={() => setSheet(null)}
       >
         <div className="grid gap-2">
-          {PAYMENT_OPTIONS.map((option) => {
+          {paymentOptions.map((option) => {
             const selected = paymentStatus === option.value
             return (
               <button

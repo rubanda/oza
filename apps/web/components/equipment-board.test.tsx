@@ -35,6 +35,7 @@ const pump = {
   status: "IN_SERVICE" as const,
   note: "",
   updatedAt: "2026-12-24T10:00:00.000Z",
+  history: [],
 }
 
 afterEach(() => {
@@ -96,5 +97,87 @@ describe("EquipmentBoard", () => {
 
     await user.click(screen.getByRole("button", { name: "Cancel" }))
     expect(deactivateEquipment).not.toHaveBeenCalled()
+  })
+
+  it("filters equipment by search and hides reading fields until tracking is on", async () => {
+    const user = userEvent.setup()
+    render(
+      <EquipmentBoard
+        items={[
+          pump,
+          {
+            ...pump,
+            id: "eq-2",
+            name: "Generator",
+            status: "OUT_OF_SERVICE",
+            note: "Fuel leak",
+            history: [
+              {
+                id: "ev-1",
+                status: "OUT_OF_SERVICE",
+                note: "Fuel leak",
+                readingValue: null,
+                createdAt: "2026-12-24T10:00:00.000Z",
+              },
+            ],
+          },
+        ]}
+        hasAnyEquipment
+        isOwner
+      />
+    )
+
+    await user.type(screen.getByLabelText("Search equipment"), "fuel")
+    expect(screen.getByText("Generator")).toBeTruthy()
+    expect(screen.queryByText("Water pump")).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "Add" }))
+    expect(screen.queryByLabelText("Unit")).toBeNull()
+    expect(screen.queryByLabelText("Decimals")).toBeNull()
+    await user.click(screen.getByLabelText("Track a reading"))
+    expect(screen.getByLabelText("Unit")).toBeTruthy()
+    expect(screen.getByLabelText("Decimals")).toBeTruthy()
+  })
+
+  it("shows an inline error when the equipment name is empty", async () => {
+    const user = userEvent.setup()
+    render(<EquipmentBoard items={[pump]} hasAnyEquipment isOwner />)
+
+    await user.click(screen.getByRole("button", { name: "Add" }))
+    await user.click(screen.getByRole("button", { name: "Add equipment" }))
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Enter an equipment name."
+    )
+    expect(saveEquipment).not.toHaveBeenCalled()
+  })
+
+  it("shows maintenance history on the equipment detail sheet", async () => {
+    const user = userEvent.setup()
+    render(
+      <EquipmentBoard
+        items={[
+          {
+            ...pump,
+            note: "Belt replaced",
+            history: [
+              {
+                id: "ev-1",
+                status: "IN_SERVICE",
+                note: "Belt replaced",
+                readingValue: null,
+                createdAt: "2026-12-24T10:00:00.000Z",
+              },
+            ],
+          },
+        ]}
+        hasAnyEquipment
+        isOwner
+      />
+    )
+
+    await user.click(screen.getByRole("button", { name: /Water pump/ }))
+    expect(screen.getByText("Maintenance history")).toBeTruthy()
+    expect(screen.getAllByText(/Belt replaced/).length).toBeGreaterThan(0)
   })
 })

@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm"
 import { z } from "zod"
 
 import { db } from "@/db"
-import { equipment } from "@/db/schema"
+import { equipment, equipmentEvents } from "@/db/schema"
 import { fail, ok } from "@/lib/action-result"
 import { EQUIPMENT_STATUSES } from "@/lib/constants"
 import { defaultEquipmentRows, validateEquipmentReading } from "@/lib/equipment"
@@ -50,6 +50,10 @@ export async function updateEquipmentOps(input: unknown) {
 
   if (!item) return fail("Equipment not found.")
 
+  if (parsed.data.status === "OUT_OF_SERVICE" && !parsed.data.note) {
+    return fail("Add a note explaining why this item is out of service.")
+  }
+
   const readingValue =
     parsed.data.readingValue === undefined
       ? item.readingValue
@@ -63,16 +67,61 @@ export async function updateEquipmentOps(input: unknown) {
   })
   if (readingError) return fail(readingError)
 
-  await db
-    .update(equipment)
-    .set({
+  const nextReading = item.tracksReading ? readingValue : null
+  const now = new Date()
+
+  await db.transaction(async (tx) => {
+    const [existingEvent] = await tx
+      .select({ id: equipmentEvents.id })
+      .from(equipmentEvents)
+      .where(
+        and(
+          eq(equipmentEvents.equipmentId, item.id),
+          eq(equipmentEvents.carWashId, carWashId)
+        )
+      )
+      .limit(1)
+
+    if (
+      !existingEvent &&
+      (item.note ||
+        item.status === "OUT_OF_SERVICE" ||
+        item.readingValue != null)
+    ) {
+      await tx.insert(equipmentEvents).values({
+        id: createId(),
+        carWashId,
+        equipmentId: item.id,
+        status: item.status,
+        note: item.note,
+        readingValue: item.readingValue,
+        createdByUserId: item.updatedByUserId,
+        createdAt: item.updatedAt,
+      })
+    }
+
+    await tx.insert(equipmentEvents).values({
+      id: createId(),
+      carWashId,
+      equipmentId: item.id,
       status: parsed.data.status,
       note: parsed.data.note,
-      readingValue: item.tracksReading ? readingValue : null,
-      updatedByUserId: user.id,
-      updatedAt: new Date(),
+      readingValue: nextReading ?? null,
+      createdByUserId: user.id,
+      createdAt: now,
     })
-    .where(and(eq(equipment.id, item.id), eq(equipment.carWashId, carWashId)))
+
+    await tx
+      .update(equipment)
+      .set({
+        status: parsed.data.status,
+        note: parsed.data.note,
+        readingValue: nextReading,
+        updatedByUserId: user.id,
+        updatedAt: now,
+      })
+      .where(and(eq(equipment.id, item.id), eq(equipment.carWashId, carWashId)))
+  })
 
   refreshEquipment()
   return ok(undefined)

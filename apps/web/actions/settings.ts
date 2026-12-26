@@ -7,7 +7,12 @@ import { db } from "@/db"
 import { carWashes, vehicleCategories, workers } from "@/db/schema"
 import { fail, ok } from "@/lib/action-result"
 import { categoryPricingError } from "@/lib/category-pricing"
-import { COMMISSION_TYPES, SETTLEMENT_MODES } from "@/lib/constants"
+import {
+  COMMISSION_TYPES,
+  CONFIGURABLE_PAYMENT_METHODS,
+  SETTLEMENT_MODES,
+} from "@/lib/constants"
+import { serializeEnabledPaymentMethods } from "@/lib/payment-methods"
 import { createId } from "@/lib/ids"
 import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireCarWashSession, requireOwnerSession } from "@/lib/session"
@@ -135,6 +140,9 @@ export async function saveWorker(input: unknown) {
     return fail("Percent commission cannot be more than 100.")
   }
 
+  const commissionValue =
+    parsed.data.commissionType === "DEFAULT" ? 0 : parsed.data.commissionValue
+
   if (parsed.data.id) {
     const updated = await db
       .update(workers)
@@ -142,7 +150,7 @@ export async function saveWorker(input: unknown) {
         name: parsed.data.name,
         phone: parsed.data.phone,
         commissionType: parsed.data.commissionType,
-        commissionValue: parsed.data.commissionValue,
+        commissionValue,
         isActive: parsed.data.isActive,
         updatedAt: new Date(),
       })
@@ -159,7 +167,7 @@ export async function saveWorker(input: unknown) {
       name: parsed.data.name,
       phone: parsed.data.phone,
       commissionType: parsed.data.commissionType,
-      commissionValue: parsed.data.commissionValue,
+      commissionValue,
       isActive: parsed.data.isActive,
     })
   }
@@ -177,6 +185,29 @@ export async function deleteWorker(id: string) {
     .update(workers)
     .set({ isActive: false, updatedAt: new Date() })
     .where(and(eq(workers.id, parsed.data), eq(workers.carWashId, carWashId)))
+
+  refreshSettings()
+  return ok(undefined)
+}
+
+const paymentMethodsSchema = z.object({
+  methods: z.array(z.enum(CONFIGURABLE_PAYMENT_METHODS)).min(1),
+})
+
+export async function updatePaymentMethods(input: unknown) {
+  const { carWashId } = await requireOwnerSession()
+  const parsed = paymentMethodsSchema.safeParse(input)
+  if (!parsed.success) {
+    return fail("Keep at least one payment method enabled.")
+  }
+
+  await db
+    .update(carWashes)
+    .set({
+      enabledPaymentMethods: serializeEnabledPaymentMethods(parsed.data.methods),
+      updatedAt: new Date(),
+    })
+    .where(eq(carWashes.id, carWashId))
 
   refreshSettings()
   return ok(undefined)

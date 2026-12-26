@@ -17,8 +17,8 @@ export default async function SettingsCategoriesPage() {
       <SettingsBack href="/dashboard/settings" label="Settings" />
       <PageHeader
         label="Settings"
-        title="Vehicle categories"
-        description="Prices and cuts used when logging a wash."
+        title="Wash services"
+        description="Vehicle types, prices, and cuts used when logging a wash."
       />
       <SettingsGroup>
         {data.categories.map((category) => (

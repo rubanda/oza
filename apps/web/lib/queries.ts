@@ -4,6 +4,7 @@ import { db } from "@/db"
 import {
   carWashes,
   equipment,
+  equipmentEvents,
   expenses,
   vehicleCategories,
   vehicles,
@@ -31,11 +32,52 @@ export async function getEquipmentBoardData(carWashId: string) {
     .where(eq(equipment.carWashId, carWashId))
     .limit(1)
 
+  const itemIds = items.map((item) => item.id)
+  const events =
+    itemIds.length === 0
+      ? []
+      : await db
+          .select()
+          .from(equipmentEvents)
+          .where(
+            and(
+              eq(equipmentEvents.carWashId, carWashId),
+              inArray(equipmentEvents.equipmentId, itemIds)
+            )
+          )
+          .orderBy(desc(equipmentEvents.createdAt))
+
   return {
-    items: items.map((item) => ({
-      ...item,
-      updatedAt: item.updatedAt.toISOString(),
-    })),
+    items: items.map((item) => {
+      const history = events
+        .filter((event) => event.equipmentId === item.id)
+        .map((event) => ({
+          id: event.id,
+          status: event.status,
+          note: event.note,
+          readingValue: event.readingValue,
+          createdAt: event.createdAt.toISOString(),
+        }))
+
+      if (
+        history.length === 0 &&
+        (item.note || item.status === "OUT_OF_SERVICE" || item.readingValue != null)
+      ) {
+        history.push({
+          id: `${item.id}-current`,
+          status: item.status,
+          note: item.note,
+          readingValue: item.readingValue,
+          createdAt: item.updatedAt.toISOString(),
+        })
+      }
+
+      return {
+        ...item,
+        updatedAt: item.updatedAt.toISOString(),
+        history,
+      }
+    }),
     hasAnyEquipment: Boolean(anyItem),
   }
 }

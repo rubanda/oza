@@ -1,4 +1,5 @@
 import { NewWashForm } from "@/components/new-wash-form"
+import { parseEnabledPaymentMethods } from "@/lib/payment-methods"
 import { getNewWashPageData, getOutOfServiceEquipment } from "@/lib/queries"
 import { requireCarWashSession } from "@/lib/session"
 
@@ -38,6 +39,9 @@ export default async function NewWashPage() {
       suggestedWorkerIds={data.suggestedWorkerIds}
       defaultSettlementMode={data.carWash.defaultSettlementMode}
       outOfService={outOfService}
+      enabledPaymentMethods={parseEnabledPaymentMethods(
+        data.carWash.enabledPaymentMethods
+      )}
     />
   )
 }
