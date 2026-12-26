@@ -56,14 +56,14 @@ describe("computeReportTotals", () => {
       []
     )
 
-    expect(totals.mobileMoney).toBe(3000)
+    expect(totals.mobileMoney).toBe(1500)
     expect(totals.pendingRemittances).toBe(0)
     expect(totals.ownerCollected).toBe(1500)
     expect(totals.netOwnerProfit).toBe(1500)
     expect(reportTotalsReconcile(totals)).toBe(true)
   })
 
-  it("uses the snapshotted owner cut when a percent commission changes worker pay", () => {
+  it("derives owner cut from charged amount minus worker shares for custom commissions", () => {
     const { totals } = computeReportTotals(
       [
         job({
@@ -78,11 +78,41 @@ describe("computeReportTotals", () => {
 
     expect(totals.gross).toBe(3000)
     expect(totals.workerEarnings).toBe(1200)
-    expect(totals.ownerCut).toBe(1500)
-    expect(totals.ownerCollected).toBe(1500)
-    expect(totals.cash).toBe(3000)
-    expect(totals.netOwnerProfit).toBe(1500)
-    expect(totals.gross - totals.workerEarnings).toBe(1800)
+    expect(totals.ownerCut).toBe(1800)
+    expect(totals.ownerCollected).toBe(1800)
+    expect(totals.cash).toBe(1800)
+    expect(totals.netOwnerProfit).toBe(1800)
+    expect(totals.gross).toBe(totals.workerEarnings + totals.ownerCut)
+    expect(reportTotalsReconcile(totals)).toBe(true)
+  })
+
+  it("reconciles legacy rows whose stored owner cut does not match worker shares", () => {
+    const { totals } = computeReportTotals(
+      [
+        job({
+          id: "legacy-percent",
+          chargedAmount: 3000,
+          ownerExpectedCut: 1500,
+          paymentStatus: "CASH",
+          remittedAt: "2026-12-20T08:00:00.000Z",
+        }),
+        job({
+          id: "legacy-pending",
+          chargedAmount: 3000,
+          ownerExpectedCut: 1400,
+          paymentStatus: "UNPAID",
+        }),
+      ],
+      [shares("legacy-percent", 1200), shares("legacy-pending", 1500)],
+      []
+    )
+
+    expect(totals.gross).toBe(6000)
+    expect(totals.workerEarnings).toBe(2700)
+    expect(totals.ownerCut).toBe(3300)
+    expect(totals.ownerCollected).toBe(1800)
+    expect(totals.pendingRemittances).toBe(1500)
+    expect(totals.cash).toBe(1800)
     expect(reportTotalsReconcile(totals)).toBe(true)
   })
 
@@ -99,7 +129,7 @@ describe("computeReportTotals", () => {
       []
     )
 
-    expect(totals.cash).toBe(3000)
+    expect(totals.cash).toBe(1500)
     expect(totals.ownerCut).toBe(1500)
     expect(totals.ownerCollected).toBe(1500)
     expect(totals.unpaidCounter).toBe(0)
@@ -132,10 +162,11 @@ describe("computeReportTotals", () => {
     expect(totals.unpaidCounter).toBe(4500)
     expect(totals.ownerCollected).toBe(0)
     expect(totals.cash).toBe(0)
+    expect(totals.creditCollected).toBe(0)
     expect(reportTotalsReconcile(totals)).toBe(true)
   })
 
-  it("counts MoMo and Airtel counter payments as collected", () => {
+  it("counts MoMo and Airtel counter payments as collected owner cuts", () => {
     const { totals } = computeReportTotals(
       [
         job({
@@ -156,8 +187,55 @@ describe("computeReportTotals", () => {
       []
     )
 
-    expect(totals.mobileMoney).toBe(11000)
+    expect(totals.mobileMoney).toBe(5500)
     expect(totals.ownerCollected).toBe(5500)
+    expect(reportTotalsReconcile(totals)).toBe(true)
+  })
+
+  it("buckets remitted owner cuts by recorded payment method", () => {
+    const { totals } = computeReportTotals(
+      [
+        job({
+          id: "cash-remitted",
+          paymentStatus: "CASH",
+          remittedAt: "2026-12-24T10:00:00.000Z",
+        }),
+        job({
+          id: "momo-remitted",
+          paymentStatus: "MOMO",
+          remittedAt: "2026-12-24T11:00:00.000Z",
+        }),
+        job({
+          id: "credit-remitted",
+          paymentStatus: "CREDIT",
+          remittedAt: "2026-12-24T12:00:00.000Z",
+        }),
+        job({
+          id: "unpaid-remitted",
+          paymentStatus: "UNPAID",
+          remittedAt: "2026-12-24T13:00:00.000Z",
+        }),
+        job({
+          id: "status-remitted",
+          paymentStatus: "REMITTED",
+        }),
+      ],
+      [
+        shares("cash-remitted", 1500),
+        shares("momo-remitted", 1500),
+        shares("credit-remitted", 1500),
+        shares("unpaid-remitted", 1500),
+        shares("status-remitted", 1500),
+      ],
+      []
+    )
+
+    expect(totals.ownerCollected).toBe(7500)
+    expect(totals.cash).toBe(1500)
+    expect(totals.mobileMoney).toBe(1500)
+    expect(totals.creditCollected).toBe(1500)
+    expect(totals.remittedCollected).toBe(3000)
+    expect(totals.pendingRemittances).toBe(0)
     expect(reportTotalsReconcile(totals)).toBe(true)
   })
 
@@ -254,9 +332,11 @@ describe("computeReportTotals", () => {
       dayOne.totals.ownerCollected + dayTwo.totals.ownerCollected
     )
     expect(period.totals.pendingRemittances).toBe(4000)
-    expect(period.totals.ownerCut).toBe(8000)
-    expect(period.totals.ownerCollected).toBe(4000)
-    expect(period.totals.netOwnerProfit).toBe(-6000)
+    expect(period.totals.ownerCut).toBe(8300)
+    expect(period.totals.ownerCollected).toBe(4300)
+    expect(period.totals.cash).toBe(1800)
+    expect(period.totals.mobileMoney).toBe(2500)
+    expect(period.totals.netOwnerProfit).toBe(-5700)
     expect(reportTotalsReconcile(period.totals)).toBe(true)
     expect(reportTotalsReconcile(dayOne.totals)).toBe(true)
     expect(reportTotalsReconcile(dayTwo.totals)).toBe(true)

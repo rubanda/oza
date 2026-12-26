@@ -6,13 +6,14 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const refresh = vi.fn()
+const push = vi.fn()
 const createExpense = vi.fn()
 const deleteExpense = vi.fn()
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     refresh,
-    push: vi.fn(),
+    push,
   }),
 }))
 
@@ -37,7 +38,12 @@ vi.mock("@/actions/expenses", () => ({
 }))
 
 import { ReportBoard } from "./report-board"
-import { kigaliToday } from "@/lib/dates"
+import {
+  addKigaliDays,
+  kigaliToday,
+  lastKigaliDays,
+  type ReportRange,
+} from "@/lib/dates"
 
 const today = kigaliToday()
 
@@ -50,7 +56,12 @@ function reportData(
     workerId: string | null
     occurredOn: string
     createdAt: string
-  }[] = []
+  }[] = [],
+  range: {
+    range?: ReportRange
+    from?: string
+    to?: string
+  } = {}
 ) {
   const expenseTotal = expenses.reduce(
     (sum, expense) => sum + expense.amount,
@@ -58,9 +69,9 @@ function reportData(
   )
   return {
     carWashName: "Oza Pilot Kigali",
-    range: "today" as const,
-    from: today,
-    to: today,
+    range: range.range ?? ("today" as const),
+    from: range.from ?? today,
+    to: range.to ?? today,
     isOwner: true,
     pendingWorkers: 0,
     pendingCollect: 0,
@@ -69,6 +80,8 @@ function reportData(
       cars: 0,
       cash: 0,
       mobileMoney: 0,
+      creditCollected: 0,
+      remittedCollected: 0,
       pendingRemittances: 0,
       unpaidCounter: 0,
       expenses: expenseTotal,
@@ -156,5 +169,52 @@ describe("ReportBoard expenses", () => {
 
     await user.click(screen.getByRole("button", { name: "Cancel" }))
     expect(deleteExpense).not.toHaveBeenCalled()
+  })
+})
+
+describe("ReportBoard custom range", () => {
+  it.each(["today", "1w", "1m", "3m"] as const)(
+    "defaults Custom from %s to the last 7 days",
+    async (range) => {
+      const user = userEvent.setup()
+      const month = lastKigaliDays(30, today)
+      const week = lastKigaliDays(7, today)
+      render(
+        <ReportBoard
+          data={reportData([], {
+            range,
+            from: range === "today" ? today : month.from,
+            to: range === "today" ? today : month.to,
+          })}
+        />
+      )
+
+      await user.click(screen.getByRole("button", { name: "Custom" }))
+
+      expect(push).toHaveBeenCalledWith(
+        `/dashboard/report?range=custom&from=${week.from}&to=${week.to}`
+      )
+    }
+  )
+
+  it("keeps edited Custom bounds when Custom is already selected", async () => {
+    const user = userEvent.setup()
+    const from = addKigaliDays(today, -10)
+    const to = addKigaliDays(today, -2)
+    render(
+      <ReportBoard
+        data={reportData([], {
+          range: "custom",
+          from,
+          to,
+        })}
+      />
+    )
+
+    await user.click(screen.getByRole("button", { name: "Custom" }))
+
+    expect(push).toHaveBeenCalledWith(
+      `/dashboard/report?range=custom&from=${from}&to=${to}`
+    )
   })
 })

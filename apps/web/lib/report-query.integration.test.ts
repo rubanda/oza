@@ -214,12 +214,12 @@ describe("getDailyReport", () => {
     expect(report.totals.cars).toBe(2)
     expect(report.totals.gross).toBe(6000)
     expect(report.totals.workerEarnings).toBe(2700)
-    expect(report.totals.ownerCut).toBe(3000)
+    expect(report.totals.ownerCut).toBe(3300)
     expect(report.totals.pendingRemittances).toBe(1500)
-    expect(report.totals.ownerCollected).toBe(1500)
-    expect(report.totals.cash).toBe(3000)
+    expect(report.totals.ownerCollected).toBe(1800)
+    expect(report.totals.cash).toBe(1800)
     expect(report.totals.expenses).toBe(1000)
-    expect(report.totals.netOwnerProfit).toBe(500)
+    expect(report.totals.netOwnerProfit).toBe(800)
     expect(reportTotalsReconcile(report.totals)).toBe(true)
   })
 
@@ -241,7 +241,7 @@ describe("getDailyReport", () => {
     )
     expect(period.totals.pendingRemittances).toBe(1500)
     expect(period.totals.unpaidCounter).toBe(1500)
-    expect(period.totals.mobileMoney).toBe(3000)
+    expect(period.totals.mobileMoney).toBe(1500)
     expect(period.totals.expenses).toBe(1500)
     expect(period.totals.netOwnerProfit).toBe(
       period.totals.ownerCollected - period.totals.expenses

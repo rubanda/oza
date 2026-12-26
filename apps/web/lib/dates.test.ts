@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   addKigaliDays,
+  customRangeBounds,
   kigaliToday,
   lastKigaliDays,
   resolveReportRange,
@@ -43,6 +44,26 @@ describe("resolveReportRange", () => {
       from: week.from,
       to: week.to,
     })
+  })
+
+  it("defaults Custom from every preset to the last 7 days", () => {
+    const today = kigaliToday()
+    const week = lastKigaliDays(7, today)
+    const month = lastKigaliDays(30, today)
+
+    for (const range of ["today", "1w", "1m", "3m"] as const) {
+      expect(customRangeBounds(range, month.from, month.to, today)).toEqual(
+        week
+      )
+    }
+  })
+
+  it("keeps the current Custom bounds when Custom is already selected", () => {
+    const today = kigaliToday()
+    const from = addKigaliDays(today, -10)
+    const to = addKigaliDays(today, -2)
+
+    expect(customRangeBounds("custom", from, to, today)).toEqual({ from, to })
   })
 
   it("keeps explicit Custom bounds and swaps inverted dates", () => {

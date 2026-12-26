@@ -88,6 +88,15 @@ export async function createWashJob(input: unknown) {
     return fail("Owner cut cannot be higher than the charged amount.")
   }
 
+  const workerShareTotal = parsed.data.workerShares.reduce(
+    (sum, share) => sum + share.shareAmount,
+    0
+  )
+  if (workerShareTotal > parsed.data.chargedAmount) {
+    return fail("Worker shares cannot be higher than the charged amount.")
+  }
+  const ownerExpectedCut = parsed.data.chargedAmount - workerShareTotal
+
   const [category] = await db
     .select()
     .from(vehicleCategories)
@@ -178,7 +187,7 @@ export async function createWashJob(input: unknown) {
       categoryId: category.id,
       categoryName: category.name,
       chargedAmount: parsed.data.chargedAmount,
-      ownerExpectedCut: parsed.data.ownerExpectedCut,
+      ownerExpectedCut,
       settlementMode: parsed.data.settlementMode,
       status: "IN_PROGRESS",
       paymentStatus: parsed.data.paymentStatus,

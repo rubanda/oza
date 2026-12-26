@@ -397,10 +397,17 @@ export async function getWorkerDayBreakdown(carWashId: string, date = kigaliToda
       if (!job || job.settlementMode !== "OWNER_CUT") return sum
       if (isWashRemitted(job)) return sum
       if (assignment.settlementStatus === "DEDUCTED") return sum
-      const teamSize = assignments.filter(
+      const jobAssignments = assignments.filter(
         (item) => item.washJobId === job.id
-      ).length
-      return sum + Math.round(job.ownerExpectedCut / Math.max(teamSize, 1))
+      )
+      const teamSize = jobAssignments.length
+      const ownerCut =
+        job.chargedAmount -
+        jobAssignments.reduce(
+          (shareSum, item) => shareSum + item.shareAmount,
+          0
+        )
+      return sum + Math.round(ownerCut / Math.max(teamSize, 1))
     }, 0)
 
     const counterPayDue = workerAssignments.reduce((sum, assignment) => {
