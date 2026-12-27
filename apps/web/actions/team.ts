@@ -5,24 +5,28 @@ import { and, eq, sql } from "drizzle-orm"
 import { z } from "zod"
 
 import { db } from "@/db"
-import { account, session, user } from "@/db/schema"
+import { account, carWashes, session, user } from "@/db/schema"
 import { fail, ok } from "@/lib/action-result"
 import { validateEmail } from "@/lib/auth-validation"
 import { createId } from "@/lib/ids"
 import { passwordLengthError } from "@/lib/password"
 import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireCarWashSession, requireOwnerSession } from "@/lib/session"
-import { normalizeEmail } from "@/lib/team"
+import { normalizeEmail, TEAM_ROLES } from "@/lib/team"
+
+const teamRoleSchema = z.enum(TEAM_ROLES)
 
 const teamMemberSchema = z.object({
   name: z.string().trim().min(2).max(80),
   email: z.string().trim().min(1).max(120),
   password: z.string().min(1).max(128),
+  role: teamRoleSchema.default("MANAGER"),
 })
 
 const teamMemberUpdateSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(2).max(80),
+  role: teamRoleSchema,
   isActive: z.boolean(),
 })
 
@@ -97,16 +101,13 @@ export async function addTeamMember(input: unknown) {
   const hashed = await hashPassword(parsed.data.password)
 
   if (existing) {
-    if (
-      existing.carWashId === carWashId &&
-      existing.role === "MANAGER" &&
-      !existing.isActive
-    ) {
+    if (existing.carWashId === carWashId && !existing.isActive) {
       await db.transaction(async (tx) => {
         await tx
           .update(user)
           .set({
             name: parsed.data.name,
+            role: parsed.data.role,
             isActive: true,
             updatedAt: new Date(),
           })
@@ -156,7 +157,7 @@ export async function addTeamMember(input: unknown) {
         name: parsed.data.name,
         email,
         emailVerified: true,
-        role: "MANAGER",
+        role: parsed.data.role,
         isActive: true,
         carWashId,
       })
@@ -190,32 +191,67 @@ export async function updateTeamMember(input: unknown) {
     return fail("Update your own name and password from Profile.")
   }
 
-  const [member] = await db
-    .select({
-      id: user.id,
-      role: user.role,
-    })
-    .from(user)
-    .where(and(eq(user.id, parsed.data.id), eq(user.carWashId, carWashId)))
-    .limit(1)
+  const result = await db.transaction(async (tx) => {
+    await tx
+      .select({ id: carWashes.id })
+      .from(carWashes)
+      .where(eq(carWashes.id, carWashId))
+      .for("update")
 
-  if (!member) return fail("Team member not found.")
-  if (member.role === "OWNER") {
-    return fail("The owner account cannot be changed from Team.")
-  }
+    const [member] = await tx
+      .select({
+        id: user.id,
+        role: user.role,
+        isActive: user.isActive,
+      })
+      .from(user)
+      .where(and(eq(user.id, parsed.data.id), eq(user.carWashId, carWashId)))
+      .limit(1)
 
-  await db
-    .update(user)
-    .set({
-      name: parsed.data.name,
-      isActive: parsed.data.isActive,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(user.id, member.id), eq(user.carWashId, carWashId)))
+    if (!member) return fail("Team member not found.")
 
-  if (!parsed.data.isActive) {
-    await db.delete(session).where(eq(session.userId, member.id))
-  }
+    if (
+      member.role === "OWNER" &&
+      member.isActive &&
+      (parsed.data.role !== "OWNER" || !parsed.data.isActive)
+    ) {
+      const activeOwners = await tx
+        .select({ id: user.id })
+        .from(user)
+        .where(
+          and(
+            eq(user.carWashId, carWashId),
+            eq(user.role, "OWNER"),
+            eq(user.isActive, true)
+          )
+        )
+
+      if (!activeOwners.some((owner) => owner.id === currentUser.id)) {
+        return fail("Only an owner can update team members.")
+      }
+      if (!activeOwners.some((owner) => owner.id !== member.id)) {
+        return fail("At least one active owner is required.")
+      }
+    }
+
+    await tx
+      .update(user)
+      .set({
+        name: parsed.data.name,
+        role: parsed.data.role,
+        isActive: parsed.data.isActive,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(user.id, member.id), eq(user.carWashId, carWashId)))
+
+    if (!parsed.data.isActive) {
+      await tx.delete(session).where(eq(session.userId, member.id))
+    }
+
+    return ok(undefined)
+  })
+
+  if (!result.ok) return result
 
   refreshTeam()
   return ok(undefined)
@@ -230,29 +266,59 @@ export async function removeTeamMember(id: string) {
     return fail("You cannot remove yourself from the team.")
   }
 
-  const [member] = await db
-    .select({
-      id: user.id,
-      role: user.role,
-    })
-    .from(user)
-    .where(and(eq(user.id, parsed.data), eq(user.carWashId, carWashId)))
-    .limit(1)
+  const result = await db.transaction(async (tx) => {
+    await tx
+      .select({ id: carWashes.id })
+      .from(carWashes)
+      .where(eq(carWashes.id, carWashId))
+      .for("update")
 
-  if (!member) return fail("Team member not found.")
-  if (member.role === "OWNER") {
-    return fail("The owner cannot be removed from the team.")
-  }
+    const [member] = await tx
+      .select({
+        id: user.id,
+        role: user.role,
+        isActive: user.isActive,
+      })
+      .from(user)
+      .where(and(eq(user.id, parsed.data), eq(user.carWashId, carWashId)))
+      .limit(1)
 
-  await db
-    .update(user)
-    .set({
-      isActive: false,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(user.id, member.id), eq(user.carWashId, carWashId)))
+    if (!member) return fail("Team member not found.")
 
-  await db.delete(session).where(eq(session.userId, member.id))
+    if (member.role === "OWNER" && member.isActive) {
+      const activeOwners = await tx
+        .select({ id: user.id })
+        .from(user)
+        .where(
+          and(
+            eq(user.carWashId, carWashId),
+            eq(user.role, "OWNER"),
+            eq(user.isActive, true)
+          )
+        )
+
+      if (!activeOwners.some((owner) => owner.id === currentUser.id)) {
+        return fail("Only an owner can update team members.")
+      }
+      if (!activeOwners.some((owner) => owner.id !== member.id)) {
+        return fail("At least one active owner is required.")
+      }
+    }
+
+    await tx
+      .update(user)
+      .set({
+        isActive: false,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(user.id, member.id), eq(user.carWashId, carWashId)))
+
+    await tx.delete(session).where(eq(session.userId, member.id))
+
+    return ok(undefined)
+  })
+
+  if (!result.ok) return result
 
   refreshTeam()
   return ok(undefined)

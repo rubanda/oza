@@ -5,7 +5,6 @@ import { SettingsTeamForm } from "@/components/settings-team-form"
 import { PageHeader } from "@/components/site-format"
 import { SettingsBack } from "@/components/settings-ui"
 import { requireCarWashSession } from "@/lib/session"
-import { teamRoleLabel } from "@/lib/team"
 
 export default async function EditTeamMemberPage({
   params,
@@ -19,6 +18,8 @@ export default async function EditTeamMemberPage({
 
   if (!member) notFound()
 
+  const isSelf = member.id === data.currentUserId
+
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <SettingsBack href="/dashboard/settings/team" label="Team" />
@@ -26,9 +27,9 @@ export default async function EditTeamMemberPage({
         label="Company"
         title={member.name}
         description={
-          member.role === "OWNER"
-            ? "The owner account for this car wash."
-            : "Update this person or remove their access."
+          isSelf
+            ? "Update your own name and password from Profile."
+            : "Update this person's role or remove their access."
         }
       />
       <SettingsTeamForm
@@ -40,12 +41,8 @@ export default async function EditTeamMemberPage({
           isActive: member.isActive,
         }}
         isOwner={isOwner}
+        isSelf={isSelf}
       />
-      {member.role === "OWNER" ? (
-        <p className="text-sm text-muted-foreground">
-          {teamRoleLabel(member.role)} · {member.email}
-        </p>
-      ) : null}
     </div>
   )
 }

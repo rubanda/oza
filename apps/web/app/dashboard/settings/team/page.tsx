@@ -25,10 +25,8 @@ export default async function SettingsTeamPage() {
           <SettingsLinkRow
             key={member.id}
             href={
-              member.role === "OWNER"
-                ? member.id === data.currentUserId
-                  ? "/dashboard/profile"
-                  : `/dashboard/settings/team/${member.id}`
+              member.id === data.currentUserId
+                ? "/dashboard/profile"
                 : `/dashboard/settings/team/${member.id}`
             }
             title={member.name}

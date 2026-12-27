@@ -11,9 +11,9 @@ import {
   updateTeamMember,
 } from "@/actions/team"
 import { ConfirmDialog } from "@/components/confirm-dialog"
-import { Input, Label, PasswordInput } from "@/components/ui/field"
+import { Input, Label, PasswordInput, Select } from "@/components/ui/field"
 import { passwordLengthError } from "@/lib/password"
-import { teamRoleLabel } from "@/lib/team"
+import { TEAM_ROLES, teamRoleLabel } from "@/lib/team"
 
 type TeamMember = {
   id: string
@@ -26,9 +26,11 @@ type TeamMember = {
 export function SettingsTeamForm({
   member,
   isOwner,
+  isSelf = false,
 }: {
   member?: TeamMember
   isOwner: boolean
+  isSelf?: boolean
 }) {
   const router = useRouter()
   const [, startTransition] = useTransition()
@@ -36,7 +38,7 @@ export function SettingsTeamForm({
   const [pending, setPending] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const isNew = !member
-  const canEdit = isOwner && member?.role !== "OWNER"
+  const canEdit = isOwner && !isSelf && Boolean(member)
   const canAdd = isOwner && isNew
 
   return (
@@ -44,6 +46,7 @@ export function SettingsTeamForm({
       <form
         className="grid gap-3"
         action={async (formData) => {
+          setMessage(null)
           if (isNew) {
             if (!canAdd) return
             const password = String(formData.get("password") ?? "")
@@ -65,6 +68,7 @@ export function SettingsTeamForm({
               name: String(formData.get("name") ?? ""),
               email: String(formData.get("email") ?? ""),
               password,
+              role: String(formData.get("role") ?? "MANAGER"),
             })
             setPending(false)
             if (!result.ok) {
@@ -83,6 +87,7 @@ export function SettingsTeamForm({
           const result = await updateTeamMember({
             id: member.id,
             name: String(formData.get("name") ?? ""),
+            role: String(formData.get("role") ?? member.role),
             isActive: formData.get("isActive") === "on",
           })
           setPending(false)
@@ -123,23 +128,25 @@ export function SettingsTeamForm({
             readOnly={!isNew}
           />
         </div>
-        {member ? (
-          <div className="grid gap-2">
-            <Label htmlFor="role">Role</Label>
-            <Input
-              id="role"
-              value={teamRoleLabel(member.role)}
-              disabled
-              readOnly
-            />
-          </div>
-        ) : (
+        <div className="grid gap-2">
+          <Label htmlFor="role">Role</Label>
+          <Select
+            id="role"
+            name="role"
+            defaultValue={member?.role ?? "MANAGER"}
+            disabled={isNew ? !canAdd : !canEdit}
+          >
+            {TEAM_ROLES.map((roleOption) => (
+              <option key={roleOption} value={roleOption}>
+                {teamRoleLabel(roleOption)}
+              </option>
+            ))}
+          </Select>
           <p className="text-sm text-muted-foreground">
-            Team members sign in as managers. They can log washes, run the
-            queue, and close the day. Only the owner can change company
-            settings.
+            Owners can change company settings and manage the team. Managers can
+            log washes, run the queue, and close the day.
           </p>
-        )}
+        </div>
         {isNew ? (
           <>
             <div className="grid gap-2">
