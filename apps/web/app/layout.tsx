@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next"
 import { Geist, Geist_Mono } from "next/font/google"
 
 import "@workspace/ui/globals.css"
+import { Toaster } from "@workspace/ui/components/sonner"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { RegisterServiceWorker } from "@/components/register-sw"
@@ -71,6 +72,7 @@ export default function RootLayout({
           <ThemeColorSync />
           <RegisterServiceWorker />
           {children}
+          <Toaster />
         </ThemeProvider>
       </body>
     </html>

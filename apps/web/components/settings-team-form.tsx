@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 
@@ -46,6 +47,7 @@ export function SettingsTeamForm({
         className="grid gap-3"
         action={async (formData) => {
           setMessage(null)
+          const submittedName = String(formData.get("name") ?? "").trim()
           if (isNew) {
             if (!canAdd) return
             const password = String(formData.get("password") ?? "")
@@ -64,7 +66,7 @@ export function SettingsTeamForm({
 
             setPending(true)
             const result = await addTeamMember({
-              name: String(formData.get("name") ?? ""),
+              name: submittedName,
               email: String(formData.get("email") ?? ""),
               password,
               role: String(formData.get("role") ?? "MANAGER"),
@@ -72,8 +74,10 @@ export function SettingsTeamForm({
             setPending(false)
             if (!result.ok) {
               setMessage(result.error)
+              toast.error(result.error)
               return
             }
+            toast.success(`${submittedName || "Team member"} added to team`)
             router.push("/dashboard/settings/team")
             return
           }
@@ -82,16 +86,18 @@ export function SettingsTeamForm({
           setPending(true)
           const result = await updateTeamMember({
             id: member.id,
-            name: String(formData.get("name") ?? ""),
+            name: submittedName,
             role: String(formData.get("role") ?? member.role),
             isActive: formData.get("isActive") === "on",
           })
           setPending(false)
           if (!result.ok) {
             setMessage(result.error)
+            toast.error(result.error)
             return
           }
-          setMessage("Team member saved.")
+          setMessage(null)
+          toast.success(`${submittedName || member.name} updated`)
         }}
       >
         <div className="grid gap-2">
@@ -221,8 +227,10 @@ export function SettingsTeamForm({
             if (!result.ok) {
               setConfirmRemove(false)
               setMessage(result.error)
+              toast.error(result.error)
               return
             }
+            toast.success(`${member.name} removed from team`)
             router.push("/dashboard/settings/team")
           }}
         >

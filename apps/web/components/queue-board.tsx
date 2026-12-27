@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useOptimistic, useState, useTransition } from "react"
+import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
@@ -116,15 +117,27 @@ export function QueueBoard({
   function run(
     id: string,
     patch: Partial<QueueJob>,
-    action: () => Promise<{ ok: boolean; error?: string }>
+    action: () => Promise<{ ok: boolean; error?: string }>,
+    feedback?: string | { title: string; description?: string }
   ) {
     setError(null)
     startTransition(async () => {
       setOptimisticJobs({ id, ...patch })
       const result = await action()
       if (!result.ok) {
-        setError(result.error ?? "Update failed.")
+        const message = result.error ?? "Update failed."
+        setError(message)
+        toast.error(message)
         return
+      }
+      if (feedback) {
+        if (typeof feedback === "string") {
+          toast.success(feedback)
+        } else {
+          toast.success(feedback.title, {
+            description: feedback.description,
+          })
+        }
       }
     })
   }
@@ -237,8 +250,15 @@ export function QueueBoard({
                     type="button"
                     className="inline-flex min-h-11 shrink-0 items-center bg-primary px-3 text-sm font-medium text-primary-foreground"
                     onClick={() =>
-                      run(job.id, { status: "DONE" }, () =>
-                        updateWashStatus({ washJobId: job.id, status: "DONE" })
+                      run(
+                        job.id,
+                        { status: "DONE" },
+                        () =>
+                          updateWashStatus({
+                            washJobId: job.id,
+                            status: "DONE",
+                          }),
+                        `${formatPlate(job.plate)} marked done`
                       )
                     }
                   >
@@ -276,7 +296,8 @@ function WashDetailSheet({
   onRun: (
     id: string,
     patch: Partial<QueueJob>,
-    action: () => Promise<{ ok: boolean; error?: string }>
+    action: () => Promise<{ ok: boolean; error?: string }>,
+    feedback?: string | { title: string; description?: string }
   ) => void
   enabledPaymentMethods: ConfigurablePaymentMethod[]
 }) {
@@ -312,8 +333,12 @@ function WashDetailSheet({
                 type="button"
                 className="min-h-12 w-full text-base"
                 onClick={() =>
-                  onRun(job.id, { status: "DONE" }, () =>
-                    updateWashStatus({ washJobId: job.id, status: "DONE" })
+                  onRun(
+                    job.id,
+                    { status: "DONE" },
+                    () =>
+                      updateWashStatus({ washJobId: job.id, status: "DONE" }),
+                    `${formatPlate(job.plate)} marked done`
                   )
                 }
               >
@@ -326,11 +351,15 @@ function WashDetailSheet({
                 variant="secondary"
                 className="min-h-12 w-full text-base"
                 onClick={() =>
-                  onRun(job.id, { status: "IN_PROGRESS" }, () =>
-                    updateWashStatus({
-                      washJobId: job.id,
-                      status: "IN_PROGRESS",
-                    })
+                  onRun(
+                    job.id,
+                    { status: "IN_PROGRESS" },
+                    () =>
+                      updateWashStatus({
+                        washJobId: job.id,
+                        status: "IN_PROGRESS",
+                      }),
+                    `${formatPlate(job.plate)} reopened`
                   )
                 }
               >
@@ -419,7 +448,8 @@ function WashDetailSheet({
                     type="button"
                     disabled={!canEdit}
                     aria-pressed={selected}
-                    onClick={() =>
+                    onClick={() => {
+                      if (selected) return
                       onRun(
                         job.id,
                         {
@@ -433,9 +463,13 @@ function WashDetailSheet({
                           updatePaymentStatus({
                             washJobId: job.id,
                             paymentStatus: option.value,
-                          })
+                          }),
+                        {
+                          title: `Payment updated to ${option.label}`,
+                          description: formatPlate(job.plate),
+                        }
                       )
-                    }
+                    }}
                     className={cn(
                       "min-h-11 px-1 text-sm font-medium disabled:opacity-50",
                       selected
@@ -483,7 +517,13 @@ function WashDetailSheet({
                       updateRemittance({
                         washJobId: job.id,
                         remitted: !remitted,
-                      })
+                      }),
+                    {
+                      title: remitted
+                        ? "Owner's cut marked not remitted"
+                        : "Owner's cut marked remitted",
+                      description: `${formatPlate(job.plate)} · ${formatRwf(job.ownerExpectedCut)}`,
+                    }
                   )
                 }
                 className={cn(
@@ -526,18 +566,23 @@ function WashDetailSheet({
         onConfirm={() => {
           if (!job) return
           setVoidPending(true)
-          onRun(job.id, { status: "VOIDED" }, async () => {
-            const result = await updateWashStatus({
-              washJobId: job.id,
-              status: "VOIDED",
-            })
-            setVoidPending(false)
-            if (result.ok) {
-              setConfirmVoid(false)
-              onClose()
-            }
-            return result
-          })
+          onRun(
+            job.id,
+            { status: "VOIDED" },
+            async () => {
+              const result = await updateWashStatus({
+                washJobId: job.id,
+                status: "VOIDED",
+              })
+              setVoidPending(false)
+              if (result.ok) {
+                setConfirmVoid(false)
+                onClose()
+              }
+              return result
+            },
+            `${formatPlate(job.plate)} voided`
+          )
         }}
       >
         {voidWarnings.length > 0 ? (

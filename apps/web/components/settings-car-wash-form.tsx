@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 
@@ -20,12 +21,14 @@ export function SettingsCarWashForm({
   isOwner: boolean
 }) {
   const [message, setMessage] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
 
   return (
     <form
       className="grid gap-3"
       action={async (formData) => {
         if (!isOwner) return
+        setPending(true)
         const result = await updateCarWash({
           name: String(formData.get("name") ?? ""),
           location: String(formData.get("location") ?? ""),
@@ -33,7 +36,14 @@ export function SettingsCarWashForm({
             formData.get("defaultSettlementMode") ?? "PAY_AT_COUNTER"
           ),
         })
-        setMessage(result.ok ? "Car wash saved." : result.error)
+        setPending(false)
+        if (!result.ok) {
+          setMessage(result.error)
+          toast.error(result.error)
+          return
+        }
+        setMessage(null)
+        toast.success("Car wash settings saved")
       }}
     >
       <div className="grid gap-2">
@@ -71,8 +81,8 @@ export function SettingsCarWashForm({
       </div>
       {message ? <p className="text-sm">{message}</p> : null}
       {isOwner ? (
-        <Button type="submit" className="min-h-12">
-          Save car wash
+        <Button type="submit" className="min-h-12" disabled={pending}>
+          {pending ? "Saving..." : "Save car wash"}
         </Button>
       ) : null}
     </form>

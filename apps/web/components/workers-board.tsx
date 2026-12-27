@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { ChevronDown, ChevronRight, Phone, Plus } from "lucide-react"
+import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
@@ -214,11 +215,13 @@ function WorkerDetailSheet({
     setPending(false)
     if (!result.ok) {
       onMessage(result.error)
+      toast.error(result.error)
       return
     }
-    onMessage(
-      `${formatRwf(parsedAmount)} advance recorded for ${row.worker.name}.`
-    )
+    onMessage(null)
+    toast.success(`${formatRwf(parsedAmount)} advance recorded`, {
+      description: row.worker.name,
+    })
     resetAdvance()
   }
 
@@ -229,9 +232,11 @@ function WorkerDetailSheet({
     setPending(false)
     if (!result.ok) {
       onMessage(result.error)
+      toast.error(result.error)
       return
     }
-    onMessage(`${row.worker.name} settled.`)
+    onMessage(null)
+    toast.success(`${row.worker.name} settled`)
     onClose()
   }
 

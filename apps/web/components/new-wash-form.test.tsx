@@ -3,6 +3,7 @@
  */
 import { cleanup, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { toast } from "sonner"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const refresh = vi.fn()
@@ -59,11 +60,13 @@ const bigTruck = {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.restoreAllMocks()
 })
 
 describe("NewWashForm", () => {
   it("does not trigger a duplicate client refresh after starting a wash", async () => {
     const user = userEvent.setup()
+    const toastSuccess = vi.spyOn(toast, "success")
     createWashJob.mockResolvedValue({
       ok: true,
       data: { washJobId: "job-1", plate: "QA4TEST" },
@@ -86,6 +89,12 @@ describe("NewWashForm", () => {
     expect(createWashJob).toHaveBeenCalled()
     expect(refresh).not.toHaveBeenCalled()
     expect(screen.getByText("QA4TEST is in the queue.")).toBeTruthy()
+    expect(toastSuccess).toHaveBeenCalledWith(
+      "QA4TEST added to queue",
+      expect.objectContaining({
+        description: "Open Queue to mark it done or record payment.",
+      })
+    )
   })
 
   it("defaults to Wash and switches price when selecting Cleaning", async () => {

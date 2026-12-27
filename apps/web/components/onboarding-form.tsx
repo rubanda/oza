@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 
@@ -25,8 +26,10 @@ export function OnboardingForm() {
     setPending(false)
     if (!result.ok) {
       setError(result.error)
+      toast.error(result.error)
       return
     }
+    toast.success("Car wash created")
     router.push("/dashboard/settings")
   }
 

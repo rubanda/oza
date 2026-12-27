@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 
@@ -155,13 +156,16 @@ export function SettingsCategoryForm({
           setPending(false)
           if (!result.ok) {
             setMessage(result.error)
+            toast.error(result.error)
             return
           }
           if (isNew) {
+            toast.success(`${name.trim()} category created`)
             router.push("/dashboard/settings/categories")
             return
           }
-          setMessage("Category saved.")
+          setMessage(null)
+          toast.success(`${name.trim()} category updated`)
         }}
       >
         <div className="grid gap-2">
@@ -325,8 +329,10 @@ export function SettingsCategoryForm({
             if (!result.ok) {
               setConfirmRemove(false)
               setMessage(result.error)
+              toast.error(result.error)
               return
             }
+            toast.success(`${category.name} category removed`)
             router.push("/dashboard/settings/categories")
           }}
         >

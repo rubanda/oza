@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 
@@ -40,7 +41,13 @@ export function SettingsPaymentMethodsForm({
         setPending(true)
         const result = await updatePaymentMethods({ methods })
         setPending(false)
-        setMessage(result.ok ? "Payment methods saved." : result.error)
+        if (!result.ok) {
+          setMessage(result.error)
+          toast.error(result.error)
+          return
+        }
+        setMessage(null)
+        toast.success("Payment methods saved")
       }}
     >
       <p className="text-sm text-muted-foreground">

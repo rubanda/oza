@@ -3,6 +3,7 @@
  */
 import { cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { toast } from "sonner"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const refresh = vi.fn()
@@ -99,6 +100,7 @@ function reportData(
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.restoreAllMocks()
 })
 
 describe("ReportBoard expenses", () => {
@@ -129,6 +131,7 @@ describe("ReportBoard expenses", () => {
 
   it("does not trigger a duplicate client refresh after logging an expense", async () => {
     const user = userEvent.setup()
+    const toastSuccess = vi.spyOn(toast, "success")
     createExpense.mockResolvedValue({ ok: true })
     render(<ReportBoard data={reportData()} />)
 
@@ -138,6 +141,9 @@ describe("ReportBoard expenses", () => {
 
     expect(createExpense).toHaveBeenCalled()
     expect(refresh).not.toHaveBeenCalled()
+    expect(toastSuccess).toHaveBeenCalledWith("Soap expense logged", {
+      description: "500 RWF",
+    })
   })
 
   it("asks for confirmation before deleting an expense", async () => {

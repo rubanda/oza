@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 
@@ -102,7 +103,13 @@ export function SettingsSimonizeForm({
         setPending(true)
         const result = await updateSimonizePricing(next.data)
         setPending(false)
-        setMessage(result.ok ? "Simonize pricing saved." : result.error)
+        if (!result.ok) {
+          setMessage(result.error)
+          toast.error(result.error)
+          return
+        }
+        setMessage(null)
+        toast.success("Simonize pricing saved")
       }}
     >
       <MoneyField

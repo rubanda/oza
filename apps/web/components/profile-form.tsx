@@ -1,6 +1,7 @@
 "use client"
 
 import { useRef, useState } from "react"
+import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 
@@ -45,14 +46,17 @@ export function ProfileForm({
       if (!result.ok) {
         setPhoto(image)
         setPhotoMessage(result.error)
+        toast.error(result.error)
       } else {
-        setPhotoMessage("Photo saved.")
+        setPhotoMessage(null)
+        toast.success("Profile photo updated")
       }
     } catch (error) {
       setPhoto(image)
-      setPhotoMessage(
+      const message =
         error instanceof Error ? error.message : "Could not read that photo."
-      )
+      setPhotoMessage(message)
+      toast.error(message)
     } finally {
       setPhotoPending(false)
       if (fileRef.current) fileRef.current.value = ""
@@ -117,7 +121,13 @@ export function ProfileForm({
             String(formData.get("name") ?? "")
           )
           setNamePending(false)
-          setNameMessage(result.ok ? "Name saved." : result.error)
+          if (!result.ok) {
+            setNameMessage(result.error)
+            toast.error(result.error)
+            return
+          }
+          setNameMessage(null)
+          toast.success("Name updated")
         }}
       >
         <div className="grid gap-2">
@@ -170,13 +180,17 @@ export function ProfileForm({
             newPassword,
           })
           setPasswordPending(false)
-          setPasswordMessage(result.ok ? "Password changed." : result.error)
-          if (result.ok) {
-            const form = document.getElementById(
-              "profile-password"
-            ) as HTMLFormElement | null
-            form?.reset()
+          if (!result.ok) {
+            setPasswordMessage(result.error)
+            toast.error(result.error)
+            return
           }
+          setPasswordMessage(null)
+          toast.success("Password updated")
+          const form = document.getElementById(
+            "profile-password"
+          ) as HTMLFormElement | null
+          form?.reset()
         }}
         id="profile-password"
         noValidate
@@ -241,11 +255,13 @@ export function ProfileForm({
           if (!result.ok) {
             setConfirmRemovePhoto(false)
             setPhotoMessage(result.error)
+            toast.error(result.error)
             return
           }
           setPhoto(null)
           setConfirmRemovePhoto(false)
-          setPhotoMessage("Photo removed.")
+          setPhotoMessage(null)
+          toast.success("Profile photo removed")
         }}
       />
     </div>

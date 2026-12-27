@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ChevronLeft, ChevronRight, Share } from "lucide-react"
+import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
@@ -310,9 +311,18 @@ export function ReportBoard({ data }: { data: ReportData }) {
       }
       await navigator.clipboard.writeText(summary)
       setShareLabel("Copied")
-    } catch {
-      await navigator.clipboard.writeText(summary)
-      setShareLabel("Copied")
+      toast.success("Report copied to clipboard")
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        return
+      }
+      try {
+        await navigator.clipboard.writeText(summary)
+        setShareLabel("Copied")
+        toast.success("Report copied to clipboard")
+      } catch {
+        toast.error("Could not copy report.")
+      }
     }
   }
 
@@ -749,7 +759,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
         onClose={() => setLogOpen(false)}
         onSaved={() => {
           setLogOpen(false)
-          setMessage("Expense logged.")
+          setMessage(null)
         }}
         onError={setMessage}
       />
@@ -764,7 +774,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
         onClose={() => setSelectedExpenseId(null)}
         onDeleted={() => {
           setSelectedExpenseId(null)
-          setMessage("Expense deleted.")
+          setMessage(null)
         }}
         onError={setMessage}
       />
@@ -842,9 +852,13 @@ function LogExpenseSheet({
     })
     setPending(false)
     if (!result.ok) {
+      toast.error(result.error)
       onError(result.error)
       return
     }
+    toast.success(`${REPORT_EXPENSE_LABELS[type]} expense logged`, {
+      description: formatRwf(parsedAmount),
+    })
     onSaved()
   }
 
@@ -961,9 +975,13 @@ function ExpenseDetailSheet({
     const result = await deleteExpense({ expenseId: expense.id })
     setPending(false)
     if (!result.ok) {
+      toast.error(result.error)
       onError(result.error)
       return
     }
+    toast.success("Expense deleted", {
+      description: `${REPORT_EXPENSE_LABELS[expense.type]} · ${formatRwf(expense.amount)}`,
+    })
     setConfirmDelete(false)
     onDeleted()
   }

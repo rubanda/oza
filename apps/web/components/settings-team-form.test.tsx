@@ -3,6 +3,7 @@
  */
 import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("next/navigation", () => ({
@@ -27,6 +28,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
 })
 
 describe("SettingsTeamForm", () => {
@@ -42,6 +44,7 @@ describe("SettingsTeamForm", () => {
 
   it("submits selected OWNER role when adding a team member", async () => {
     const user = userEvent.setup()
+    const toastSuccess = vi.spyOn(toast, "success")
     vi.mocked(addTeamMember).mockResolvedValue({
       ok: true,
       data: { id: "new-owner" },
@@ -63,11 +66,13 @@ describe("SettingsTeamForm", () => {
         password: "StrongPass12",
         role: "OWNER",
       })
+      expect(toastSuccess).toHaveBeenCalledWith("Claude Owner added to team")
     })
   })
 
   it("allows an owner to promote a manager to owner", async () => {
     const user = userEvent.setup()
+    const toastSuccess = vi.spyOn(toast, "success")
     vi.mocked(updateTeamMember).mockResolvedValue({
       ok: true,
       data: undefined,
@@ -96,6 +101,7 @@ describe("SettingsTeamForm", () => {
         role: "OWNER",
         isActive: true,
       })
+      expect(toastSuccess).toHaveBeenCalledWith("Aline Manager updated")
     })
   })
 

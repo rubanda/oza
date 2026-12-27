@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 
@@ -41,10 +42,11 @@ export function SettingsWorkerForm({
         className="grid gap-3"
         action={async (formData) => {
           if (!isOwner) return
+          const submittedName = String(formData.get("name") ?? "").trim()
           setPending(true)
           const result = await saveWorker({
             id: worker?.id,
-            name: String(formData.get("name") ?? ""),
+            name: submittedName,
             phone: String(formData.get("phone") ?? ""),
             commissionType,
             commissionValue:
@@ -56,13 +58,16 @@ export function SettingsWorkerForm({
           setPending(false)
           if (!result.ok) {
             setMessage(result.error)
+            toast.error(result.error)
             return
           }
           if (isNew) {
+            toast.success(`${submittedName || "Worker"} added`)
             router.push("/dashboard/settings/workers")
             return
           }
-          setMessage("Worker saved.")
+          setMessage(null)
+          toast.success(`${submittedName || "Worker"} updated`)
         }}
       >
         <div className="grid gap-2">
@@ -180,8 +185,10 @@ export function SettingsWorkerForm({
             if (!result.ok) {
               setConfirmDeactivate(false)
               setMessage(result.error)
+              toast.error(result.error)
               return
             }
+            toast.success(`${worker.name} deactivated`)
             router.push("/dashboard/settings/workers")
           }}
         >

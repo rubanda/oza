@@ -3,6 +3,7 @@
  */
 import { cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { toast } from "sonner"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const refresh = vi.fn()
@@ -41,6 +42,7 @@ const pump = {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.restoreAllMocks()
 })
 
 describe("EquipmentBoard", () => {
@@ -71,6 +73,7 @@ describe("EquipmentBoard", () => {
 
   it("does not trigger a duplicate client refresh after adding equipment", async () => {
     const user = userEvent.setup()
+    const toastSuccess = vi.spyOn(toast, "success")
     saveEquipment.mockResolvedValue({ ok: true })
     render(<EquipmentBoard items={[pump]} hasAnyEquipment isOwner />)
 
@@ -80,6 +83,7 @@ describe("EquipmentBoard", () => {
 
     expect(saveEquipment).toHaveBeenCalled()
     expect(refresh).not.toHaveBeenCalled()
+    expect(toastSuccess).toHaveBeenCalledWith("QA4 Pump added", undefined)
   })
 
   it("asks for confirmation before removing equipment", async () => {

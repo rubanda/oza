@@ -4,6 +4,7 @@ import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { LoaderCircle } from "lucide-react"
+import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 
@@ -61,6 +62,9 @@ export function ResetPasswordForm({
       return
     }
 
+    toast.success("Password updated", {
+      description: "Sign in with your new password.",
+    })
     router.push("/login")
   }
 

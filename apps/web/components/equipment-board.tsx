@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { ChevronRight, Plus } from "lucide-react"
+import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
@@ -85,13 +86,17 @@ export function EquipmentBoard({
 
   async function refresh(
     result: { ok: boolean; error?: string },
-    success: string
+    success: string,
+    description?: string
   ) {
     if (!result.ok) {
-      setMessage(result.error ?? "Something went wrong.")
+      const err = result.error ?? "Something went wrong."
+      setMessage(err)
+      toast.error(err)
       return false
     }
-    setMessage(success)
+    setMessage(null)
+    toast.success(success, description ? { description } : undefined)
     setSelectedId(null)
     setSheetMode(null)
     return true
@@ -181,7 +186,10 @@ export function EquipmentBoard({
               type="button"
               className="min-h-12"
               onClick={async () =>
-                refresh(await addStandardEquipmentKit(), "Standard kit added.")
+                refresh(
+                  await addStandardEquipmentKit(),
+                  "Standard equipment kit added"
+                )
               }
             >
               Add standard kit
@@ -310,7 +318,8 @@ function EquipmentOpsForm({
   item: EquipmentItem
   onSaved: (
     result: { ok: boolean; error?: string },
-    success: string
+    success: string,
+    description?: string
   ) => Promise<boolean>
 }) {
   const [status, setStatus] = useState(item.status)
@@ -444,7 +453,8 @@ function EquipmentOpsForm({
               note: nextNote,
               readingValue,
             }),
-            `${item.name} updated.`
+            `${item.name} updated`,
+            EQUIPMENT_STATUS_LABELS[status]
           )
           if (!ok) setPending(false)
         }}
@@ -519,7 +529,8 @@ function EquipmentEditForm({
   item: EquipmentItem
   onSaved: (
     result: { ok: boolean; error?: string },
-    success: string
+    success: string,
+    description?: string
   ) => Promise<boolean>
 }) {
   const [pending, setPending] = useState(false)
@@ -534,7 +545,7 @@ function EquipmentEditForm({
     setPending(true)
     const ok = await onSaved(
       await deactivateEquipment(item.id),
-      "Equipment removed."
+      `${item.name} removed`
     )
     setPending(false)
     if (ok) setConfirmRemove(false)
@@ -559,7 +570,7 @@ function EquipmentEditForm({
             readingUnit,
             readingDecimals,
           }),
-          "Equipment saved."
+          `${name.trim()} saved`
         )
         if (!ok) setPending(false)
       }}
@@ -628,7 +639,8 @@ function EquipmentAddForm({
 }: {
   onSaved: (
     result: { ok: boolean; error?: string },
-    success: string
+    success: string,
+    description?: string
   ) => Promise<boolean>
 }) {
   const [pending, setPending] = useState(false)
@@ -656,7 +668,7 @@ function EquipmentAddForm({
             readingUnit,
             readingDecimals,
           }),
-          "Equipment added."
+          `${name.trim()} added`
         )
         if (!ok) setPending(false)
       }}

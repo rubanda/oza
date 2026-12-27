@@ -1,7 +1,9 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
 import { Check, ChevronRight } from "lucide-react"
+import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
@@ -120,6 +122,7 @@ export function NewWashForm({
   outOfService?: { id: string; name: string }[]
   enabledPaymentMethods?: ConfigurablePaymentMethod[]
 }) {
+  const router = useRouter()
   const categories = useMemo(
     () => rawCategories.map(normalizeCategory),
     [rawCategories]
@@ -420,10 +423,19 @@ export function NewWashForm({
     setPending(false)
     if (!result.ok) {
       setError(result.error)
+      toast.error(result.error)
       return
     }
 
-    setSuccess(`${formatPlate(result.data.plate)} is in the queue.`)
+    const plateLabel = formatPlate(result.data.plate)
+    setSuccess(`${plateLabel} is in the queue.`)
+    toast.success(`${plateLabel} added to queue`, {
+      description: "Open Queue to mark it done or record payment.",
+      action: {
+        label: "Queue",
+        onClick: () => router.push("/dashboard/queue"),
+      },
+    })
     setPlate("")
     setHits([])
     setVisitCount(null)
