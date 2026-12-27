@@ -3,22 +3,26 @@
 import { useEffect, useMemo, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ChevronLeft, ChevronRight, Share } from "lucide-react"
+import { ChevronDown, ChevronLeft, ChevronRight, Share } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { createExpense, deleteExpense } from "@/actions/expenses"
+import { settleWorker } from "@/actions/workers"
 import { BottomSheet } from "@/components/bottom-sheet"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { ReportCarsChart } from "@/components/report-cars-chart"
 import { Input, Label, Select } from "@/components/ui/field"
 import { EXPENSE_LABELS } from "@/lib/constants"
 import {
   addKigaliDays,
   customRangeBounds,
   formatKigaliDate,
+  formatKigaliMonthDay,
   formatKigaliPeriod,
+  formatKigaliShortWeekday,
   formatKigaliTime,
   formatKigaliWeekdayDate,
   kigaliToday,
@@ -26,7 +30,12 @@ import {
   type ReportRange,
 } from "@/lib/dates"
 import { formatAmount, formatRwf, parseRwfInput } from "@/lib/money"
-import type { ReportServiceSummary } from "@/lib/report"
+import type {
+  ReportDailyPoint,
+  ReportHourlyPoint,
+  ReportPendingWorker,
+  ReportServiceSummary,
+} from "@/lib/report"
 
 type ExpenseType = keyof typeof EXPENSE_LABELS
 
@@ -48,6 +57,7 @@ type ReportData = {
   isOwner: boolean
   pendingWorkers: number
   pendingCollect: number
+  pendingSettlements?: ReportPendingWorker[]
   workers: { id: string; name: string }[]
   totals: {
     cars: number
@@ -66,6 +76,8 @@ type ReportData = {
   }
   categories: { name: string; cars: number; charged: number }[]
   services?: ReportServiceSummary
+  dailyCars?: ReportDailyPoint[]
+  hourlyCars?: ReportHourlyPoint[]
   expenses: ReportExpense[]
 }
 
@@ -140,9 +152,11 @@ export function ReportBoard({ data }: { data: ReportData }) {
   const [snapshot, setSnapshot] = useState(data)
   const [isPending, startTransition] = useTransition()
   const [logOpen, setLogOpen] = useState(false)
+  const [pendingOpen, setPendingOpen] = useState(false)
   const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(
     null
   )
+  const [moneyFlowOpen, setMoneyFlowOpen] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [shareLabel, setShareLabel] = useState("Share")
 
@@ -172,6 +186,9 @@ export function ReportBoard({ data }: { data: ReportData }) {
 
   const view = serverKey === requestedKey ? data : snapshot
   const services = view.services ?? EMPTY_SERVICES
+  const dailyCars = view.dailyCars ?? []
+  const hourlyCars = view.hourlyCars ?? []
+  const pendingSettlements = view.pendingSettlements ?? []
   const loading =
     isPending ||
     serverKey !== requestedKey ||
@@ -203,9 +220,14 @@ export function ReportBoard({ data }: { data: ReportData }) {
     view.pendingCollect > 0
       ? view.pendingCollect
       : view.totals.pendingRemittances
+  const workersHref =
+    isSingleDay && view.from !== today
+      ? `/dashboard/workers?date=${view.from}`
+      : "/dashboard/workers"
 
   useEffect(() => {
     setLogOpen(false)
+    setPendingOpen(false)
     setSelectedExpenseId(null)
     setMessage(null)
     setShareLabel("Share")
@@ -214,11 +236,21 @@ export function ReportBoard({ data }: { data: ReportData }) {
   const summary = useMemo(() => {
     const lines = [
       `${view.carWashName} — ${periodLabel}`,
-      `Cars: ${view.totals.cars}`,
-      `Gross: ${formatRwf(view.totals.gross)}`,
+      ...(view.isOwner
+        ? [
+            `Total income: ${formatRwf(view.totals.ownerCollected)}`,
+            `Total expense: ${formatRwf(view.totals.expenses)}`,
+            `Net: ${formatRwf(view.totals.netOwnerProfit)}`,
+            `Cars: ${view.totals.cars}`,
+            `Gross: ${formatRwf(view.totals.gross)}`,
+          ]
+        : [
+            `Gross: ${formatRwf(view.totals.gross)}`,
+            `Total expense: ${formatRwf(view.totals.expenses)}`,
+            `Cars: ${view.totals.cars}`,
+          ]),
       `Worker earnings: ${formatRwf(view.totals.workerEarnings)}`,
       `Owner cut: ${formatRwf(view.totals.ownerCut)}`,
-      `Owner collected: ${formatRwf(view.totals.ownerCollected)}`,
       `Cash: ${formatRwf(view.totals.cash)}`,
       `MoMo/Airtel: ${formatRwf(view.totals.mobileMoney)}`,
       ...(view.totals.creditCollected > 0
@@ -227,19 +259,11 @@ export function ReportBoard({ data }: { data: ReportData }) {
       ...(view.totals.remittedCollected > 0
         ? [`Remitted: ${formatRwf(view.totals.remittedCollected)}`]
         : []),
+      ...(view.totals.unpaidCounter > 0
+        ? [`Unpaid at counter: ${formatRwf(view.totals.unpaidCounter)}`]
+        : []),
       `Pending remittances: ${formatRwf(view.totals.pendingRemittances)}`,
-      `Expenses: ${formatRwf(view.totals.expenses)}`,
     ]
-    if (view.totals.unpaidCounter > 0) {
-      lines.splice(
-        8,
-        0,
-        `Unpaid at counter: ${formatRwf(view.totals.unpaidCounter)}`
-      )
-    }
-    if (view.isOwner) {
-      lines.push(`Net owner profit: ${formatRwf(view.totals.netOwnerProfit)}`)
-    }
     lines.push("", "By vehicle:")
     for (const category of view.categories) {
       lines.push(
@@ -430,133 +454,214 @@ export function ReportBoard({ data }: { data: ReportData }) {
         ) : null}
 
         {view.isOwner ? (
-          <div className="bg-card px-4 py-4 dark:bg-secondary">
-            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Net owner profit
-            </p>
-            {loading ? (
-              <div className="mt-2 h-10 w-48 animate-pulse bg-muted" />
-            ) : (
-              <p className="mt-1 text-[2rem] leading-10 font-semibold tracking-tight">
-                {formatRwf(view.totals.netOwnerProfit)}
-              </p>
-            )}
-            {loading ? (
-              <div className="mt-3 h-4 w-56 animate-pulse bg-muted" />
-            ) : (
-              <p className="mt-2 text-sm text-muted-foreground">
-                {formatRwf(view.totals.gross)} gross · {view.totals.cars}{" "}
-                {view.totals.cars === 1 ? "car" : "cars"} · {formatRwf(average)}{" "}
-                avg
-              </p>
-            )}
+          <div className="bg-card dark:bg-secondary">
+            <div className="grid grid-cols-2 sm:grid-cols-3">
+              <div className="border-r border-border px-4 py-4">
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  Total income
+                </p>
+                {loading ? (
+                  <div className="mt-2 h-7 w-28 animate-pulse bg-muted" />
+                ) : (
+                  <p className="mt-1 text-lg leading-7 font-semibold tracking-tight tabular-nums sm:text-xl">
+                    {formatRwf(view.totals.ownerCollected)}
+                  </p>
+                )}
+              </div>
+              <div className="px-4 py-4 sm:border-r sm:border-border">
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  Total expense
+                </p>
+                {loading ? (
+                  <div className="mt-2 h-7 w-28 animate-pulse bg-muted" />
+                ) : (
+                  <p className="mt-1 text-lg leading-7 font-semibold tracking-tight tabular-nums sm:text-xl">
+                    {formatRwf(view.totals.expenses)}
+                  </p>
+                )}
+              </div>
+              <div className="col-span-2 border-t border-border px-4 py-4 sm:col-span-1 sm:border-t-0">
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  Net
+                </p>
+                {loading ? (
+                  <div className="mt-2 h-8 w-36 animate-pulse bg-muted" />
+                ) : (
+                  <p className="mt-1 text-[1.75rem] leading-8 font-semibold tracking-tight tabular-nums sm:text-2xl">
+                    {formatRwf(view.totals.netOwnerProfit)}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="border-t border-border px-4 py-2.5 text-sm text-muted-foreground tabular-nums">
+              {loading ? (
+                <div className="h-4 w-56 animate-pulse bg-muted" />
+              ) : (
+                <p>
+                  {view.totals.cars} {view.totals.cars === 1 ? "car" : "cars"} ·{" "}
+                  {formatRwf(view.totals.gross)} gross · {formatRwf(average)}{" "}
+                  avg
+                </p>
+              )}
+            </div>
           </div>
-        ) : null}
+        ) : (
+          <div className="bg-card dark:bg-secondary">
+            <div className="grid grid-cols-2 divide-x divide-border">
+              <div className="px-4 py-4">
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  Gross
+                </p>
+                {loading ? (
+                  <div className="mt-2 h-7 w-28 animate-pulse bg-muted" />
+                ) : (
+                  <p className="mt-1 text-lg leading-7 font-semibold tracking-tight tabular-nums sm:text-xl">
+                    {formatRwf(view.totals.gross)}
+                  </p>
+                )}
+              </div>
+              <div className="px-4 py-4">
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  Total expense
+                </p>
+                {loading ? (
+                  <div className="mt-2 h-7 w-28 animate-pulse bg-muted" />
+                ) : (
+                  <p className="mt-1 text-lg leading-7 font-semibold tracking-tight tabular-nums sm:text-xl">
+                    {formatRwf(view.totals.expenses)}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="border-t border-border px-4 py-2.5 text-sm text-muted-foreground tabular-nums">
+              {loading ? (
+                <div className="h-4 w-44 animate-pulse bg-muted" />
+              ) : (
+                <p>
+                  {view.totals.cars} {view.totals.cars === 1 ? "car" : "cars"} ·{" "}
+                  {formatRwf(average)} avg
+                </p>
+              )}
+            </div>
+          </div>
+        )}
 
         {!loading && pendingAmount > 0 ? (
-          <Link
-            href="/dashboard/workers"
-            className="flex min-h-12 items-center justify-between gap-3 bg-card px-4 py-3 text-sm dark:bg-secondary"
-          >
-            <span className="inline-flex items-center gap-2">
-              <span className="size-2 bg-foreground" aria-hidden="true" />
-              {formatRwf(pendingAmount)} pending
-              {view.pendingWorkers > 0
-                ? ` from ${view.pendingWorkers} ${
-                    view.pendingWorkers === 1 ? "worker" : "workers"
-                  }`
-                : " remittances"}
-            </span>
-            <ChevronRight
-              className="size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-          </Link>
+          pendingSettlements.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setPendingOpen(true)}
+              className="flex min-h-12 w-full items-center justify-between gap-3 bg-card px-4 py-3 text-left text-sm dark:bg-secondary"
+            >
+              <span className="inline-flex items-center gap-2">
+                <span className="size-2 shrink-0 bg-foreground" aria-hidden="true" />
+                <span>
+                  {formatRwf(pendingAmount)} pending
+                  {view.pendingWorkers > 0
+                    ? ` from ${view.pendingWorkers} ${
+                        view.pendingWorkers === 1 ? "worker" : "workers"
+                      }`
+                    : " remittances"}
+                </span>
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                Settle
+                <ChevronRight className="size-4" aria-hidden="true" />
+              </span>
+            </button>
+          ) : (
+            <Link
+              href={workersHref}
+              className="flex min-h-12 items-center justify-between gap-3 bg-card px-4 py-3 text-sm dark:bg-secondary"
+            >
+              <span className="inline-flex items-center gap-2">
+                <span className="size-2 shrink-0 bg-foreground" aria-hidden="true" />
+                <span>
+                  {formatRwf(pendingAmount)} pending
+                  {view.pendingWorkers > 0
+                    ? ` from ${view.pendingWorkers} ${
+                        view.pendingWorkers === 1 ? "worker" : "workers"
+                      }`
+                    : " remittances"}
+                </span>
+              </span>
+              <ChevronRight
+                className="size-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+            </Link>
+          )
         ) : null}
 
         {message ? <p className="text-sm">{message}</p> : null}
 
+        <ReportCarsChart
+          dailyCars={dailyCars}
+          hourlyCars={hourlyCars}
+          isSingleDay={isSingleDay}
+          selectedDate={view.from}
+          loading={loading}
+        />
+
         <section className="grid gap-2">
-          <h2 className="text-sm text-muted-foreground">Money flow</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm text-muted-foreground">Expenses</h2>
+            {isSingleDay && !loading ? (
+              <button
+                type="button"
+                onClick={() => setLogOpen(true)}
+                className="inline-flex min-h-12 items-center bg-card px-3 text-sm font-medium dark:bg-secondary"
+              >
+                + Log
+              </button>
+            ) : null}
+          </div>
           <div className="overflow-hidden bg-card dark:bg-secondary">
             {loading ? (
               <>
                 <SkeletonRow />
                 <SkeletonRow />
-                <SkeletonRow />
-                <SkeletonRow />
-                <SkeletonRow />
-                <SkeletonRow />
               </>
             ) : (
               <>
-                <MoneyRow
-                  label="Worker earnings"
-                  value={formatRwf(view.totals.workerEarnings)}
-                />
-                <MoneyRow
-                  label="Owner cut"
-                  value={formatRwf(view.totals.ownerCut)}
-                />
-                {view.isOwner ? (
-                  <MoneyRow
-                    label="Owner collected"
-                    value={formatRwf(view.totals.ownerCollected)}
-                  />
-                ) : null}
-                {view.isOwner ? (
-                  <>
-                    <MoneyRow
-                      label="Cash collected"
-                      value={formatRwf(view.totals.cash)}
-                      indent
-                    />
-                    <MoneyRow
-                      label="MoMo / Airtel"
-                      value={formatRwf(view.totals.mobileMoney)}
-                      indent
-                    />
-                    {view.totals.creditCollected > 0 ? (
-                      <MoneyRow
-                        label="Credit collected"
-                        value={formatRwf(view.totals.creditCollected)}
-                        indent
+                {view.expenses.map((expense, index) => (
+                  <button
+                    key={expense.id}
+                    type="button"
+                    onClick={() => setSelectedExpenseId(expense.id)}
+                    className={cn(
+                      "flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3 text-left",
+                      index > 0 ? "border-t border-border" : ""
+                    )}
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-medium">
+                        {REPORT_EXPENSE_LABELS[expense.type]}
+                      </span>
+                      <span className="mt-0.5 block truncate text-sm text-muted-foreground">
+                        {expenseDetail(expense, isSingleDay)}
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className="text-sm font-medium tabular-nums">
+                        - {formatRwf(expense.amount)}
+                      </span>
+                      <ChevronRight
+                        className="size-4 text-muted-foreground"
+                        aria-hidden="true"
                       />
-                    ) : null}
-                    {view.totals.remittedCollected > 0 ? (
-                      <MoneyRow
-                        label="Remitted"
-                        value={formatRwf(view.totals.remittedCollected)}
-                        indent
-                      />
-                    ) : null}
-                  </>
-                ) : (
-                  <>
-                    <MoneyRow
-                      label="Cash collected"
-                      value={formatRwf(view.totals.cash)}
-                    />
-                    <MoneyRow
-                      label="MoMo / Airtel"
-                      value={formatRwf(view.totals.mobileMoney)}
-                    />
-                  </>
-                )}
-                <MoneyRow
-                  label="Pending remittances"
-                  value={formatRwf(view.totals.pendingRemittances)}
-                />
-                {view.totals.unpaidCounter > 0 ? (
-                  <MoneyRow
-                    label="Unpaid at counter"
-                    value={formatRwf(view.totals.unpaidCounter)}
-                  />
+                    </span>
+                  </button>
+                ))}
+                {view.expenses.length === 0 ? (
+                  <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                    {isSingleDay
+                      ? view.from === today
+                        ? "No expenses logged today."
+                        : "No expenses logged on this date."
+                      : "No expenses in this period."}
+                  </p>
                 ) : null}
-                <MoneyRow
-                  label="Expenses"
-                  value={`- ${formatRwf(view.totals.expenses)}`}
-                />
               </>
             )}
           </div>
@@ -585,7 +690,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
                         {category.name} · {category.cars}{" "}
                         {category.cars === 1 ? "car" : "cars"}
                       </p>
-                      <p className="font-medium">
+                      <p className="font-medium tabular-nums">
                         {formatRwf(category.charged)}
                       </p>
                     </div>
@@ -661,7 +766,9 @@ export function ReportBoard({ data }: { data: ReportData }) {
                         {service.label} · {service.cars}{" "}
                         {service.cars === 1 ? "car" : "cars"}
                       </p>
-                      <p className="font-medium">{service.display}</p>
+                      <p className="font-medium tabular-nums">
+                        {service.display}
+                      </p>
                     </div>
                     {service.amount > 0 ? (
                       <div className="mt-2 h-1.5 bg-muted">
@@ -687,68 +794,114 @@ export function ReportBoard({ data }: { data: ReportData }) {
           </div>
         </section>
 
-        <section className="grid gap-2">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm text-muted-foreground">Expenses</h2>
-            {isSingleDay && !loading ? (
-              <button
-                type="button"
-                onClick={() => setLogOpen(true)}
-                className="inline-flex min-h-12 items-center bg-card px-3 text-sm font-medium dark:bg-secondary"
-              >
-                + Log
-              </button>
-            ) : null}
-          </div>
-          <div className="overflow-hidden bg-card dark:bg-secondary">
-            {loading ? (
-              <>
-                <SkeletonRow />
-                <SkeletonRow />
-              </>
-            ) : (
-              <>
-                {view.expenses.map((expense, index) => (
-                  <button
-                    key={expense.id}
-                    type="button"
-                    onClick={() => setSelectedExpenseId(expense.id)}
-                    className={cn(
-                      "flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3 text-left",
-                      index > 0 ? "border-t border-border" : ""
-                    )}
-                  >
-                    <span className="min-w-0">
-                      <span className="block font-medium">
-                        {REPORT_EXPENSE_LABELS[expense.type]}
-                      </span>
-                      <span className="mt-0.5 block truncate text-sm text-muted-foreground">
-                        {expenseDetail(expense, isSingleDay)}
-                      </span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-2">
-                      <span className="text-sm font-medium">
-                        - {formatRwf(expense.amount)}
-                      </span>
-                      <ChevronRight
-                        className="size-4 text-muted-foreground"
-                        aria-hidden="true"
+        <section className="overflow-hidden bg-card dark:bg-secondary">
+          <button
+            type="button"
+            aria-expanded={moneyFlowOpen}
+            aria-controls="report-money-flow"
+            onClick={() => setMoneyFlowOpen((open) => !open)}
+            className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3 text-left"
+          >
+            <span className="text-sm font-medium">Money flow</span>
+            <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+              {moneyFlowOpen ? "Hide" : "Breakdown"}
+              <ChevronDown
+                className={cn(
+                  "size-4 transition-transform duration-150",
+                  moneyFlowOpen ? "rotate-180" : ""
+                )}
+                aria-hidden="true"
+              />
+            </span>
+          </button>
+          {moneyFlowOpen ? (
+            <div id="report-money-flow" className="border-t border-border">
+              {loading ? (
+                <>
+                  <SkeletonRow />
+                  <SkeletonRow />
+                  <SkeletonRow />
+                  <SkeletonRow />
+                  <SkeletonRow />
+                  <SkeletonRow />
+                </>
+              ) : (
+                <>
+                  <MoneyRow
+                    label="Gross"
+                    value={formatRwf(view.totals.gross)}
+                  />
+                  <MoneyRow
+                    label="Worker earnings"
+                    value={formatRwf(view.totals.workerEarnings)}
+                  />
+                  <MoneyRow
+                    label="Owner cut"
+                    value={formatRwf(view.totals.ownerCut)}
+                  />
+                  {view.isOwner ? (
+                    <MoneyRow
+                      label="Owner collected"
+                      value={formatRwf(view.totals.ownerCollected)}
+                    />
+                  ) : null}
+                  {view.isOwner ? (
+                    <>
+                      <MoneyRow
+                        label="Cash collected"
+                        value={formatRwf(view.totals.cash)}
+                        indent
                       />
-                    </span>
-                  </button>
-                ))}
-                {view.expenses.length === 0 ? (
-                  <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-                    {isSingleDay
-                      ? view.from === today
-                        ? "No expenses logged today."
-                        : "No expenses logged on this date."
-                      : "No expenses in this period."}
-                  </p>
-                ) : null}
-              </>
-            )}
-          </div>
+                      <MoneyRow
+                        label="MoMo / Airtel"
+                        value={formatRwf(view.totals.mobileMoney)}
+                        indent
+                      />
+                      {view.totals.creditCollected > 0 ? (
+                        <MoneyRow
+                          label="Credit collected"
+                          value={formatRwf(view.totals.creditCollected)}
+                          indent
+                        />
+                      ) : null}
+                      {view.totals.remittedCollected > 0 ? (
+                        <MoneyRow
+                          label="Remitted"
+                          value={formatRwf(view.totals.remittedCollected)}
+                          indent
+                        />
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <MoneyRow
+                        label="Cash collected"
+                        value={formatRwf(view.totals.cash)}
+                      />
+                      <MoneyRow
+                        label="MoMo / Airtel"
+                        value={formatRwf(view.totals.mobileMoney)}
+                      />
+                    </>
+                  )}
+                  <MoneyRow
+                    label="Pending remittances"
+                    value={formatRwf(view.totals.pendingRemittances)}
+                  />
+                  {view.totals.unpaidCounter > 0 ? (
+                    <MoneyRow
+                      label="Unpaid at counter"
+                      value={formatRwf(view.totals.unpaidCounter)}
+                    />
+                  ) : null}
+                  <MoneyRow
+                    label="Expenses"
+                    value={`- ${formatRwf(view.totals.expenses)}`}
+                  />
+                </>
+              )}
+            </div>
+          ) : null}
         </section>
       </div>
 
@@ -761,6 +914,15 @@ export function ReportBoard({ data }: { data: ReportData }) {
           setLogOpen(false)
           setMessage(null)
         }}
+        onError={setMessage}
+      />
+
+      <PendingRemittancesSheet
+        open={pendingOpen && pendingSettlements.length > 0}
+        items={pendingSettlements}
+        isSingleDay={isSingleDay}
+        workersHref={workersHref}
+        onClose={() => setPendingOpen(false)}
         onError={setMessage}
       />
 
@@ -807,6 +969,118 @@ function SkeletonRow() {
       <div className="h-4 w-28 animate-pulse bg-muted" />
       <div className="h-4 w-20 animate-pulse bg-muted" />
     </div>
+  )
+}
+
+function PendingRemittancesSheet({
+  open,
+  items,
+  isSingleDay,
+  workersHref,
+  onClose,
+  onError,
+}: {
+  open: boolean
+  items: ReportPendingWorker[]
+  isSingleDay: boolean
+  workersHref: string
+  onClose: () => void
+  onError: (message: string | null) => void
+}) {
+  const [settlingKey, setSettlingKey] = useState<string | null>(null)
+
+  async function handleSettle(item: ReportPendingWorker) {
+    const key = `${item.workerId}-${item.date}`
+    setSettlingKey(key)
+    const result = await settleWorker({
+      workerId: item.workerId,
+      date: item.date,
+    })
+    setSettlingKey(null)
+    if (!result.ok) {
+      toast.error(result.error)
+      onError(result.error)
+      return
+    }
+    onError(null)
+    toast.success(`${item.workerName} settled`, {
+      description:
+        item.net < 0 ? `${formatRwf(Math.abs(item.net))} collected` : undefined,
+    })
+    if (items.length <= 1) {
+      onClose()
+    }
+  }
+
+  return (
+    <BottomSheet
+      open={open}
+      title="Pending remittances"
+      actionLabel="Close"
+      onAction={onClose}
+      onClose={onClose}
+      footer={
+        <Link
+          href={workersHref}
+          onClick={onClose}
+          className="inline-flex min-h-12 w-full items-center justify-center bg-muted text-sm font-medium text-foreground"
+        >
+          Open Workers page
+        </Link>
+      }
+    >
+      <div className="overflow-hidden bg-muted">
+        {items.map((item, index) => {
+          const key = `${item.workerId}-${item.date}`
+          const isSettling = settlingKey === key
+          const detailParts: string[] = []
+          if (!isSingleDay) {
+            detailParts.push(
+              `${formatKigaliShortWeekday(item.date)}, ${formatKigaliMonthDay(item.date)}`
+            )
+          }
+          detailParts.push(`${item.cars} ${item.cars === 1 ? "car" : "cars"}`)
+          if (item.remittanceOwed > 0) {
+            detailParts.push(`Remit ${formatAmount(item.remittanceOwed)}`)
+          }
+          if (item.advances > 0) {
+            detailParts.push(`Adv ${formatAmount(item.advances)}`)
+          }
+          const actionLabel = isSettling
+            ? "Settling..."
+            : item.net < 0
+              ? `Collect ${formatAmount(Math.abs(item.net))}`
+              : item.net > 0
+                ? `Pay ${formatAmount(item.net)}`
+                : "Settle"
+
+          return (
+            <div
+              key={key}
+              className={cn(
+                "flex min-h-16 items-center justify-between gap-3 px-3 py-3",
+                index > 0 ? "border-t border-border" : ""
+              )}
+            >
+              <div className="min-w-0">
+                <p className="truncate font-medium">{item.workerName}</p>
+                <p className="mt-0.5 truncate text-xs text-muted-foreground tabular-nums">
+                  {detailParts.join(" · ")}
+                </p>
+              </div>
+              <Button
+                type="button"
+                className="min-h-11 shrink-0 px-3 text-sm tabular-nums"
+                disabled={settlingKey !== null}
+                onClick={() => handleSettle(item)}
+              >
+                {actionLabel}
+              </Button>
+            </div>
+          )
+        })}
+      </div>
+    </BottomSheet>
   )
 }
 

@@ -10,6 +10,7 @@ const refresh = vi.fn()
 const push = vi.fn()
 const createExpense = vi.fn()
 const deleteExpense = vi.fn()
+const settleWorker = vi.fn()
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -36,6 +37,10 @@ vi.mock("next/link", () => ({
 vi.mock("@/actions/expenses", () => ({
   createExpense: (...args: unknown[]) => createExpense(...args),
   deleteExpense: (...args: unknown[]) => deleteExpense(...args),
+}))
+
+vi.mock("@/actions/workers", () => ({
+  settleWorker: (...args: unknown[]) => settleWorker(...args),
 }))
 
 import { ReportBoard } from "./report-board"
@@ -245,5 +250,224 @@ describe("ReportBoard custom range", () => {
     expect(screen.getByText("3,000 RWF")).toBeTruthy()
     expect(screen.getByText("Simonize add-on · 1 car")).toBeTruthy()
     expect(screen.getByText("+ 1,000 RWF")).toBeTruthy()
+  })
+})
+
+describe("ReportBoard summary, money flow, and cars chart", () => {
+  it("shows Total income, Total expense, and Net for owners", () => {
+    render(
+      <ReportBoard
+        data={{
+          ...reportData(),
+          isOwner: true,
+          totals: {
+            cars: 4,
+            cash: 6000,
+            mobileMoney: 4000,
+            creditCollected: 0,
+            remittedCollected: 0,
+            pendingRemittances: 0,
+            unpaidCounter: 0,
+            expenses: 2500,
+            gross: 20000,
+            workerEarnings: 10000,
+            ownerCut: 10000,
+            ownerCollected: 10000,
+            netOwnerProfit: 7500,
+          },
+        }}
+      />
+    )
+
+    expect(screen.getByText("Total income")).toBeTruthy()
+    expect(screen.getByText("10,000 RWF")).toBeTruthy()
+    expect(screen.getByText("Total expense")).toBeTruthy()
+    expect(screen.getByText("2,500 RWF")).toBeTruthy()
+    expect(screen.getByText("Net")).toBeTruthy()
+    expect(screen.getByText("7,500 RWF")).toBeTruthy()
+  })
+
+  it("shows Gross and Total expense without Net or Owner collected for managers", () => {
+    render(
+      <ReportBoard
+        data={{
+          ...reportData(),
+          isOwner: false,
+          totals: {
+            cars: 4,
+            cash: 6000,
+            mobileMoney: 4000,
+            creditCollected: 0,
+            remittedCollected: 0,
+            pendingRemittances: 0,
+            unpaidCounter: 0,
+            expenses: 2500,
+            gross: 20000,
+            workerEarnings: 10000,
+            ownerCut: 10000,
+            ownerCollected: 10000,
+            netOwnerProfit: 7500,
+          },
+        }}
+      />
+    )
+
+    expect(screen.getByText("Gross")).toBeTruthy()
+    expect(screen.getByText("20,000 RWF")).toBeTruthy()
+    expect(screen.getByText("Total expense")).toBeTruthy()
+    expect(screen.getByText("2,500 RWF")).toBeTruthy()
+    expect(screen.queryByText("Total income")).toBeNull()
+    expect(screen.queryByText("Net")).toBeNull()
+    expect(screen.queryByText("Owner collected")).toBeNull()
+    expect(screen.queryByText("7,500 RWF")).toBeNull()
+  })
+
+  it("collapses Money flow by default and expands it on click", async () => {
+    const user = userEvent.setup()
+    render(
+      <ReportBoard
+        data={{
+          ...reportData(),
+          totals: {
+            cars: 2,
+            cash: 3000,
+            mobileMoney: 0,
+            creditCollected: 0,
+            remittedCollected: 0,
+            pendingRemittances: 0,
+            unpaidCounter: 0,
+            expenses: 500,
+            gross: 6000,
+            workerEarnings: 3000,
+            ownerCut: 3000,
+            ownerCollected: 3000,
+            netOwnerProfit: 2500,
+          },
+        }}
+      />
+    )
+
+    const toggle = screen.getByRole("button", { name: /Money flow/ })
+    expect(toggle.getAttribute("aria-expanded")).toBe("false")
+    expect(screen.queryByText("Worker earnings")).toBeNull()
+    expect(screen.queryByText("Owner cut")).toBeNull()
+
+    await user.click(toggle)
+    expect(toggle.getAttribute("aria-expanded")).toBe("true")
+    expect(screen.getByText("Worker earnings")).toBeTruthy()
+    expect(screen.getByText("Owner cut")).toBeTruthy()
+    expect(screen.getByText("Owner collected")).toBeTruthy()
+  })
+
+  it("renders the 7-day cars chart on single day and toggles to hourly view", async () => {
+    const user = userEvent.setup()
+    const dailyCars = Array.from({ length: 7 }, (_, idx) => {
+      const date = addKigaliDays(today, idx - 6)
+      return {
+        date,
+        cars: idx === 6 ? 3 : idx === 4 ? 2 : 0,
+        gross: idx === 6 ? 9000 : idx === 4 ? 6000 : 0,
+      }
+    })
+    const hourlyCars = [
+      { hour: 8, cars: 1, gross: 3000 },
+      { hour: 9, cars: 2, gross: 6000 },
+      { hour: 10, cars: 0, gross: 0 },
+    ]
+
+    render(
+      <ReportBoard
+        data={{
+          ...reportData(),
+          dailyCars,
+          hourlyCars,
+        }}
+      />
+    )
+
+    expect(screen.getByText("Cars by day")).toBeTruthy()
+    expect(screen.getByText(/5 cars · 0\.7\/day avg/)).toBeTruthy()
+
+    const barButtons = screen.getAllByRole("button", { name: /3 cars · 9,000 RWF/ })
+    await user.click(barButtons[0]!)
+    expect(screen.getByText("3 cars · 9,000 RWF")).toBeTruthy()
+
+    await user.click(screen.getByRole("button", { name: "By hour" }))
+    expect(screen.getByText("Cars by hour")).toBeTruthy()
+    expect(screen.getByText(/3 cars · 08:00–10:00/)).toBeTruthy()
+  })
+
+  it("renders daily chart on 1M range and toggles to weekday averages", async () => {
+    const user = userEvent.setup()
+    const month = lastKigaliDays(30, today)
+    const dailyCars = Array.from({ length: 30 }, (_, idx) => ({
+      date: addKigaliDays(month.from, idx),
+      cars: idx % 7 === 0 ? 4 : 1,
+      gross: (idx % 7 === 0 ? 4 : 1) * 3000,
+    }))
+
+    render(
+      <ReportBoard
+        data={{
+          ...reportData([], {
+            range: "1m",
+            from: month.from,
+            to: month.to,
+          }),
+          dailyCars,
+        }}
+      />
+    )
+
+    expect(screen.getByText("Cars by day")).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "Weekday" }))
+    expect(screen.getByText("Cars by weekday")).toBeTruthy()
+    expect(screen.getByText(/Mon–Sun avg/)).toBeTruthy()
+    expect(screen.getByText("Mon")).toBeTruthy()
+    expect(screen.getByText("Sun")).toBeTruthy()
+  })
+
+  it("opens Pending remittances sheet from the banner and settles a worker", async () => {
+    const user = userEvent.setup()
+    const toastSuccess = vi.spyOn(toast, "success")
+    settleWorker.mockResolvedValue({ ok: true, data: undefined })
+
+    render(
+      <ReportBoard
+        data={{
+          ...reportData(),
+          pendingWorkers: 1,
+          pendingCollect: 8000,
+          pendingSettlements: [
+            {
+              workerId: "worker-1",
+              workerName: "Eric Niyonsenga",
+              date: today,
+              cars: 2,
+              remittanceOwed: 8000,
+              advances: 0,
+              counterPayDue: 0,
+              net: -8000,
+            },
+          ],
+        }}
+      />
+    )
+
+    await user.click(
+      screen.getByRole("button", { name: /8,000 RWF pending from 1 worker/ })
+    )
+    expect(screen.getByText("Pending remittances")).toBeTruthy()
+    expect(screen.getByText("Eric Niyonsenga")).toBeTruthy()
+
+    await user.click(screen.getByRole("button", { name: "Collect 8,000" }))
+
+    expect(settleWorker).toHaveBeenCalledWith({
+      workerId: "worker-1",
+      date: today,
+    })
+    expect(toastSuccess).toHaveBeenCalledWith("Eric Niyonsenga settled", {
+      description: "8,000 RWF collected",
+    })
   })
 })

@@ -13,7 +13,7 @@ import {
   washWorkers,
   workers,
 } from "@/db/schema"
-import { getDailyReport } from "@/lib/queries"
+import { getDailyReport, getWorkersBoardData } from "@/lib/queries"
 import { reportTotalsReconcile } from "@/lib/report"
 
 const carWashId = "test-report-car-wash"
@@ -221,6 +221,31 @@ describe("getDailyReport", () => {
     expect(report.totals.expenses).toBe(1000)
     expect(report.totals.netOwnerProfit).toBe(800)
     expect(reportTotalsReconcile(report.totals)).toBe(true)
+    expect(report.dailyCars).toHaveLength(7)
+    expect(report.dailyCars[0]?.date).toBe("2026-12-14")
+    expect(report.dailyCars[0]?.cars).toBe(0)
+    expect(report.dailyCars[6]).toEqual({
+      date: "2026-12-20",
+      cars: 2,
+      gross: 6000,
+    })
+    expect(report.hourlyCars.find((point) => point.hour === 8)).toEqual({
+      hour: 8,
+      cars: 2,
+      gross: 6000,
+    })
+    expect(report.pendingSettlements).toEqual([
+      {
+        workerId: workerDefaultId,
+        workerName: "Default Worker",
+        date: "2026-12-20",
+        cars: 1,
+        remittanceOwed: 1500,
+        advances: 0,
+        counterPayDue: 0,
+        net: -1500,
+      },
+    ])
   })
 
   it("reconciles a multi-day range as the sum of its single days", async () => {
@@ -249,5 +274,43 @@ describe("getDailyReport", () => {
     expect(reportTotalsReconcile(period.totals)).toBe(true)
     expect(reportTotalsReconcile(dayTwo.totals)).toBe(true)
     expect(period.services.wash.cars).toBe(4)
+    expect(period.dailyCars).toEqual([
+      { date: "2026-12-20", cars: 2, gross: 6000 },
+      { date: "2026-12-21", cars: 2, gross: 6000 },
+    ])
+    expect(period.hourlyCars).toEqual([])
+    expect(period.pendingSettlements).toContainEqual(
+      expect.objectContaining({
+        workerId: workerDefaultId,
+        date: "2026-12-20",
+        remittanceOwed: 1500,
+        net: -1500,
+      })
+    )
+    expect(
+      period.pendingSettlements.some((row) => row.workerId === workerPercentId)
+    ).toBe(false)
+  })
+
+  it("surfaces earlier unsettled days on getWorkersBoardData", async () => {
+    const board = await getWorkersBoardData(carWashId, "2026-12-21")
+    const defaultWorker = board.rows.find(
+      (row) => row.worker.id === workerDefaultId
+    )
+    expect(defaultWorker?.otherUnsettledDays).toEqual([
+      {
+        date: "2026-12-20",
+        cars: 1,
+        earned: 1500,
+        remittanceOwed: 1500,
+        advances: 0,
+        counterPayDue: 0,
+        net: -1500,
+      },
+    ])
+    const percentWorker = board.rows.find(
+      (row) => row.worker.id === workerPercentId
+    )
+    expect(percentWorker?.otherUnsettledDays).toEqual([])
   })
 })

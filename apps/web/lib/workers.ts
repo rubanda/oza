@@ -1,13 +1,45 @@
-export type WorkerDayStatus = "collect" | "pay" | "idle" | "settled"
+export type WorkerDayStatus =
+  | "collect"
+  | "pay"
+  | "unsettled"
+  | "idle"
+  | "settled"
+
+export type WorkerUnsettledDay = {
+  date: string
+  cars: number
+  earned: number
+  remittanceOwed: number
+  advances: number
+  counterPayDue: number
+  net: number
+}
+
+export function workerHasUnsettledBalance(row: {
+  remittanceOwed?: number
+  counterPayDue?: number
+  advances: number
+  net: number
+}) {
+  return (
+    row.net !== 0 ||
+    (row.remittanceOwed ?? 0) > 0 ||
+    (row.counterPayDue ?? 0) > 0 ||
+    row.advances > 0
+  )
+}
 
 export function workerDayStatus(row: {
   cars: number
   earned: number
+  remittanceOwed?: number
+  counterPayDue?: number
   advances: number
   net: number
 }): WorkerDayStatus {
   if (row.net < 0) return "collect"
   if (row.net > 0) return "pay"
+  if (workerHasUnsettledBalance(row)) return "unsettled"
   if (row.cars === 0 && row.earned === 0 && row.advances === 0) return "idle"
   return "settled"
 }
@@ -15,11 +47,14 @@ export function workerDayStatus(row: {
 export function workerDayStatusLabel(row: {
   cars: number
   earned: number
+  remittanceOwed?: number
+  counterPayDue?: number
   advances: number
   net: number
 }) {
   const status = workerDayStatus(row)
   if (status === "idle") return "No washes"
   if (status === "settled") return "Settled"
+  if (status === "unsettled") return "Not settled"
   return null
 }

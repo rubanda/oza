@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  computeDailyCarsSeries,
+  computeHourlyCarsSeries,
   computeReportTotals,
+  computeWeekdayCarsSeries,
   reportTotalsReconcile,
   type ReportAssignmentInput,
   type ReportJobInput,
@@ -388,6 +391,116 @@ describe("computeReportTotals", () => {
       wash: { cars: 1, charged: 5000 },
       cleaning: { cars: 2, charged: 7000 },
       simonize: { cars: 2, revenue: 2000 },
+    })
+  })
+})
+
+describe("report car arrival series", () => {
+  it("zero-fills empty days, excludes voided washes, and respects Kigali midnight rollover", () => {
+    const series = computeDailyCarsSeries(
+      [
+        {
+          startedAt: "2026-12-20T22:30:00Z", // 2026-12-21 00:30 Kigali
+          chargedAmount: 3000,
+          status: "DONE",
+        },
+        {
+          startedAt: "2026-12-21T08:00:00+02:00",
+          chargedAmount: 5000,
+          status: "DONE",
+        },
+        {
+          startedAt: "2026-12-22T09:00:00+02:00",
+          chargedAmount: 4000,
+          status: "VOIDED",
+        },
+      ],
+      "2026-12-20",
+      "2026-12-22"
+    )
+
+    expect(series).toEqual([
+      { date: "2026-12-20", cars: 0, gross: 0 },
+      { date: "2026-12-21", cars: 2, gross: 8000 },
+      { date: "2026-12-22", cars: 0, gross: 0 },
+    ])
+  })
+
+  it("defaults hourly buckets to 07..19 and expands for off-hour washes while excluding voided", () => {
+    const empty = computeHourlyCarsSeries([])
+    expect(empty).toHaveLength(13)
+    expect(empty[0]).toEqual({ hour: 7, cars: 0, gross: 0 })
+    expect(empty[empty.length - 1]).toEqual({ hour: 19, cars: 0, gross: 0 })
+
+    const expanded = computeHourlyCarsSeries([
+      {
+        startedAt: "2026-12-20T05:15:00+02:00",
+        chargedAmount: 3000,
+        status: "DONE",
+      },
+      {
+        startedAt: "2026-12-20T21:45:00+02:00",
+        chargedAmount: 5000,
+        status: "DONE",
+      },
+      {
+        startedAt: "2026-12-20T23:10:00+02:00",
+        chargedAmount: 9000,
+        status: "VOIDED",
+      },
+    ])
+
+    expect(expanded[0]).toEqual({ hour: 5, cars: 1, gross: 3000 })
+    expect(expanded[expanded.length - 1]).toEqual({
+      hour: 21,
+      cars: 1,
+      gross: 5000,
+    })
+  })
+
+  it("aggregates weekday series with 1-decimal averageCars per weekday", () => {
+    const daily = [
+      { date: "2026-12-14", cars: 2, gross: 6000 }, // Mon
+      { date: "2026-12-21", cars: 3, gross: 9000 }, // Mon
+      { date: "2026-12-22", cars: 4, gross: 12000 }, // Tue
+      { date: "2026-12-26", cars: 5, gross: 15000 }, // Sat
+      { date: "2026-12-19", cars: 0, gross: 0 }, // Sat
+      { date: "2026-12-12", cars: 2, gross: 6000 }, // Sat
+    ]
+    const weekday = computeWeekdayCarsSeries(daily)
+
+    expect(weekday).toHaveLength(7)
+    expect(weekday[0]).toEqual({
+      weekday: 0,
+      label: "Mon",
+      cars: 5,
+      days: 2,
+      averageCars: 2.5,
+      gross: 15000,
+    })
+    expect(weekday[1]).toEqual({
+      weekday: 1,
+      label: "Tue",
+      cars: 4,
+      days: 1,
+      averageCars: 4,
+      gross: 12000,
+    })
+    expect(weekday[5]).toEqual({
+      weekday: 5,
+      label: "Sat",
+      cars: 7,
+      days: 3,
+      averageCars: 2.3,
+      gross: 21000,
+    })
+    expect(weekday[6]).toEqual({
+      weekday: 6,
+      label: "Sun",
+      cars: 0,
+      days: 0,
+      averageCars: 0,
+      gross: 0,
     })
   })
 })

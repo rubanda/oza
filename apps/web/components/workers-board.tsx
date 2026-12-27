@@ -1,7 +1,14 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { ChevronDown, ChevronRight, Phone, Plus } from "lucide-react"
+import { useRouter } from "next/navigation"
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Phone,
+  Plus,
+} from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
@@ -11,8 +18,20 @@ import { createExpense } from "@/actions/expenses"
 import { settleWorker } from "@/actions/workers"
 import { BottomSheet } from "@/components/bottom-sheet"
 import { Input } from "@/components/ui/field"
+import {
+  addKigaliDays,
+  formatKigaliMonthDay,
+  formatKigaliShortWeekday,
+  formatKigaliWeekdayDate,
+  kigaliToday,
+} from "@/lib/dates"
 import { formatAmount, formatRwf, parseRwfInput } from "@/lib/money"
-import { workerDayStatus, workerDayStatusLabel } from "@/lib/workers"
+import {
+  workerDayStatus,
+  workerDayStatusLabel,
+  workerHasUnsettledBalance,
+  type WorkerUnsettledDay,
+} from "@/lib/workers"
 
 type WorkerRow = {
   worker: { id: string; name: string; phone: string; isActive: boolean }
@@ -22,18 +41,30 @@ type WorkerRow = {
   advances: number
   counterPayDue: number
   net: number
+  otherUnsettledDays?: WorkerUnsettledDay[]
 }
 
-type Filter = "all" | "collect"
+type Filter = "all" | "unsettled" | "collect"
 
 const ADVANCE_PRESETS = [500, 1000, 2000, 5000]
 
-function needsAction(row: WorkerRow) {
-  return row.net !== 0
+function earlierDays(row: WorkerRow) {
+  return row.otherUnsettledDays ?? []
+}
+
+function earlierCollectAmount(row: WorkerRow) {
+  return earlierDays(row).reduce(
+    (sum, day) => sum + (day.net < 0 ? Math.abs(day.net) : 0),
+    0
+  )
+}
+
+function isWorkerUnsettled(row: WorkerRow) {
+  return workerHasUnsettledBalance(row) || earlierDays(row).length > 0
 }
 
 function collectAmount(row: WorkerRow) {
-  return row.net < 0 ? Math.abs(row.net) : 0
+  return (row.net < 0 ? Math.abs(row.net) : 0) + earlierCollectAmount(row)
 }
 
 function workerDetail(row: WorkerRow) {
@@ -47,36 +78,96 @@ function workerDetail(row: WorkerRow) {
   return parts.join(" · ")
 }
 
+function earlierUnsettledSummary(days: WorkerUnsettledDay[]) {
+  if (days.length === 0) return null
+  if (days.length === 1) {
+    const day = days[0]!
+    const label = `1 earlier day unsettled · ${formatKigaliMonthDay(day.date)}`
+    if (day.net < 0) return `${label} · Collect ${formatAmount(Math.abs(day.net))}`
+    if (day.net > 0) return `${label} · Pay ${formatAmount(day.net)}`
+    return label
+  }
+  const collectTotal = days.reduce(
+    (sum, day) => sum + (day.net < 0 ? Math.abs(day.net) : 0),
+    0
+  )
+  const base = `${days.length} earlier days unsettled`
+  return collectTotal > 0
+    ? `${base} · Collect ${formatAmount(collectTotal)}`
+    : base
+}
+
+function rankTier(row: WorkerRow) {
+  if (collectAmount(row) > 0) return 0
+  if (isWorkerUnsettled(row)) return 1
+  if (workerDayStatus(row) === "settled") return 2
+  return 3
+}
+
 function settleLabel(row: WorkerRow) {
   if (row.net < 0) return `Collect ${formatRwf(Math.abs(row.net))} & Settle`
   if (row.net > 0) return `Pay ${formatRwf(row.net)} & Settle`
+  if (workerHasUnsettledBalance(row)) return "Mark settled"
+  const other = earlierDays(row)
+  if (other.length === 1) {
+    const day = other[0]!
+    const dayLabel = formatKigaliMonthDay(day.date)
+    if (day.net < 0) {
+      return `Settle ${dayLabel} · Collect ${formatRwf(Math.abs(day.net))}`
+    }
+    if (day.net > 0) {
+      return `Settle ${dayLabel} · Pay ${formatRwf(day.net)}`
+    }
+    return `Settle ${dayLabel}`
+  }
   return workerDayStatusLabel(row) ?? "Settled"
 }
 
-export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
+export function WorkersBoard({
+  rows,
+  date,
+}: {
+  rows: WorkerRow[]
+  date?: string
+}) {
+  const router = useRouter()
+  const today = kigaliToday()
+  const selectedDate = date ?? today
   const [filter, setFilter] = useState<Filter>("all")
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
 
   const ranked = useMemo(() => {
     return [...rows].sort((a, b) => {
-      const aOpen = needsAction(a) ? 0 : 1
-      const bOpen = needsAction(b) ? 0 : 1
-      if (aOpen !== bOpen) return aOpen - bOpen
+      const aTier = rankTier(a)
+      const bTier = rankTier(b)
+      if (aTier !== bTier) return aTier - bTier
       return a.worker.name.localeCompare(b.worker.name)
     })
   }, [rows])
 
-  const collectCount = ranked.filter((row) => row.net < 0).length
+  const unsettledCount = ranked.filter(isWorkerUnsettled).length
+  const collectCount = ranked.filter((row) => collectAmount(row) > 0).length
   const toCollect = ranked.reduce((sum, row) => sum + collectAmount(row), 0)
   const cars = ranked.reduce((sum, row) => sum + row.cars, 0)
   const earned = ranked.reduce((sum, row) => sum + row.earned, 0)
 
-  const visible = ranked.filter((row) =>
-    filter === "collect" ? row.net < 0 : true
-  )
+  const visible = ranked.filter((row) => {
+    if (filter === "unsettled") return isWorkerUnsettled(row)
+    if (filter === "collect") return collectAmount(row) > 0
+    return true
+  })
 
   const selected = ranked.find((row) => row.worker.id === selectedId) ?? null
+
+  function goToDate(nextDate: string) {
+    if (!nextDate || nextDate > today) return
+    router.push(
+      nextDate === today
+        ? "/dashboard/workers"
+        : `/dashboard/workers?date=${nextDate}`
+    )
+  }
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5">
@@ -84,16 +175,41 @@ export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
         <h1 className="text-[1.75rem] leading-9 font-medium tracking-tight sm:text-[2rem] sm:leading-10">
           Workers
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {formatRwf(toCollect)} to collect · {cars}{" "}
-          {cars === 1 ? "car" : "cars"} · {formatRwf(earned)} earned
+        <p className="mt-1 text-sm text-muted-foreground tabular-nums">
+          {unsettledCount > 0
+            ? `${unsettledCount} not settled · ${formatRwf(toCollect)} to collect · ${cars} ${cars === 1 ? "car" : "cars"} · ${formatRwf(earned)} earned`
+            : `All settled · ${cars} ${cars === 1 ? "car" : "cars"} · ${formatRwf(earned)} earned`}
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-1 bg-muted p-1">
+      <div className="flex items-center justify-between gap-3">
+        <button
+          type="button"
+          aria-label="Previous day"
+          className="inline-flex size-11 items-center justify-center text-muted-foreground"
+          onClick={() => goToDate(addKigaliDays(selectedDate, -1))}
+        >
+          <ChevronLeft className="size-5" aria-hidden="true" />
+        </button>
+        <p className="text-sm font-medium">
+          {formatKigaliWeekdayDate(selectedDate)}
+        </p>
+        <button
+          type="button"
+          aria-label="Next day"
+          disabled={selectedDate >= today}
+          className="inline-flex size-11 items-center justify-center text-muted-foreground disabled:opacity-30"
+          onClick={() => goToDate(addKigaliDays(selectedDate, 1))}
+        >
+          <ChevronRight className="size-5" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="grid grid-cols-3 gap-1 bg-muted p-1">
         {(
           [
             ["all", `All (${ranked.length})`],
+            ["unsettled", `Not settled (${unsettledCount})`],
             ["collect", `To collect (${collectCount})`],
           ] as const
         ).map(([value, label]) => (
@@ -102,7 +218,7 @@ export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
             type="button"
             onClick={() => setFilter(value)}
             className={cn(
-              "min-h-11 px-3 text-sm font-medium",
+              "min-h-11 px-1.5 text-xs font-medium sm:px-3 sm:text-sm",
               filter === value
                 ? "bg-card text-foreground dark:bg-background"
                 : "text-muted-foreground"
@@ -121,7 +237,9 @@ export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
 
       {visible.length === 0 && ranked.length > 0 ? (
         <p className="text-sm text-muted-foreground">
-          Nothing to collect right now.
+          {filter === "unsettled"
+            ? "All workers are settled."
+            : "Nothing to collect right now."}
         </p>
       ) : null}
 
@@ -129,8 +247,11 @@ export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
         <div className="overflow-hidden bg-card dark:bg-secondary">
           {visible.map((row, index) => {
             const status = workerDayStatus(row)
-            const collect = status === "collect"
-            const pay = status === "pay"
+            const otherDays = earlierDays(row)
+            const unsettled = isWorkerUnsettled(row)
+            const earlierCollect = earlierCollectAmount(row)
+            const earlierSummary = earlierUnsettledSummary(otherDays)
+
             return (
               <button
                 key={row.worker.id}
@@ -145,19 +266,45 @@ export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
                 )}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{row.worker.name}</span>
-                  <span className="mt-0.5 block truncate text-sm text-muted-foreground">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="font-medium">{row.worker.name}</span>
+                    {unsettled ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                        <span
+                          className="size-1.5 bg-foreground"
+                          aria-hidden="true"
+                        />
+                        Not settled
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="mt-0.5 block truncate text-sm text-muted-foreground tabular-nums">
                     {workerDetail(row)}
                   </span>
+                  {earlierSummary ? (
+                    <span className="mt-0.5 block truncate text-xs text-foreground tabular-nums">
+                      {earlierSummary}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
-                  {collect ? (
-                    <span className="bg-primary px-2.5 py-1 text-sm font-medium text-primary-foreground">
+                  {status === "collect" ? (
+                    <span className="bg-primary px-2.5 py-1 text-sm font-medium text-primary-foreground tabular-nums">
                       Collect {formatAmount(Math.abs(row.net))}
                     </span>
-                  ) : pay ? (
-                    <span className="bg-primary px-2.5 py-1 text-sm font-medium text-primary-foreground">
+                  ) : status === "pay" ? (
+                    <span className="bg-primary px-2.5 py-1 text-sm font-medium text-primary-foreground tabular-nums">
                       Pay {formatAmount(row.net)}
+                    </span>
+                  ) : status === "unsettled" ? (
+                    <span className="bg-primary px-2.5 py-1 text-sm font-medium text-primary-foreground">
+                      Settle
+                    </span>
+                  ) : otherDays.length > 0 ? (
+                    <span className="border border-border bg-muted px-2.5 py-1 text-sm font-medium text-foreground tabular-nums">
+                      {earlierCollect > 0
+                        ? `Collect ${formatAmount(earlierCollect)}`
+                        : "Not settled"}
                     </span>
                   ) : (
                     <span className="text-sm text-muted-foreground">
@@ -176,8 +323,10 @@ export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
       ) : null}
 
       <WorkerDetailSheet
-        key={selected?.worker.id ?? "none"}
+        key={selected ? `${selected.worker.id}-${selectedDate}` : "none"}
         row={selected}
+        date={selectedDate}
+        isToday={selectedDate === today}
         onClose={() => setSelectedId(null)}
         onMessage={setMessage}
       />
@@ -187,17 +336,28 @@ export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
 
 function WorkerDetailSheet({
   row,
+  date,
+  isToday,
   onClose,
   onMessage,
 }: {
   row: WorkerRow | null
+  date: string
+  isToday: boolean
   onClose: () => void
   onMessage: (message: string | null) => void
 }) {
   const [advanceOpen, setAdvanceOpen] = useState(false)
   const [amount, setAmount] = useState("")
   const [pending, setPending] = useState(false)
+  const [settlingDate, setSettlingDate] = useState<string | null>(null)
   const parsedAmount = parseRwfInput(amount)
+
+  const otherDays = row ? earlierDays(row) : []
+  const hasSelectedDayUnsettled = row ? workerHasUnsettledBalance(row) : false
+  const canFooterSettle =
+    Boolean(row) && (hasSelectedDayUnsettled || otherDays.length === 1)
+  const unsettled = row ? isWorkerUnsettled(row) : false
 
   function resetAdvance() {
     setAdvanceOpen(false)
@@ -211,6 +371,7 @@ function WorkerDetailSheet({
       type: "ADVANCE",
       amount: parsedAmount,
       workerId: row.worker.id,
+      occurredOn: date,
     })
     setPending(false)
     if (!result.ok) {
@@ -225,19 +386,39 @@ function WorkerDetailSheet({
     resetAdvance()
   }
 
-  async function settle() {
-    if (!row || row.net === 0) return
+  async function settleForDate(targetDate: string, closeOnSuccess: boolean) {
+    if (!row) return
     setPending(true)
-    const result = await settleWorker({ workerId: row.worker.id })
+    setSettlingDate(targetDate)
+    const result = await settleWorker({
+      workerId: row.worker.id,
+      date: targetDate,
+    })
     setPending(false)
+    setSettlingDate(null)
     if (!result.ok) {
       onMessage(result.error)
       toast.error(result.error)
       return
     }
     onMessage(null)
-    toast.success(`${row.worker.name} settled`)
-    onClose()
+    toast.success(
+      targetDate === date
+        ? `${row.worker.name} settled`
+        : `${row.worker.name} settled for ${formatKigaliMonthDay(targetDate)}`
+    )
+    if (closeOnSuccess) onClose()
+  }
+
+  async function handleFooterSettle() {
+    if (!row) return
+    if (hasSelectedDayUnsettled) {
+      await settleForDate(date, otherDays.length === 0)
+      return
+    }
+    if (otherDays.length === 1) {
+      await settleForDate(otherDays[0]!.date, true)
+    }
   }
 
   return (
@@ -254,10 +435,10 @@ function WorkerDetailSheet({
           <Button
             type="button"
             className="min-h-12 w-full text-base"
-            disabled={pending || row.net === 0}
-            onClick={settle}
+            disabled={pending || !canFooterSettle}
+            onClick={handleFooterSettle}
           >
-            {settleLabel(row)}
+            {settlingDate ? "Settling..." : settleLabel(row)}
           </Button>
         ) : null
       }
@@ -271,7 +452,21 @@ function WorkerDetailSheet({
               </p>
               <p className="mt-1 text-sm text-muted-foreground">
                 {row.worker.phone || "No phone"} · {row.cars}{" "}
-                {row.cars === 1 ? "car" : "cars"} today
+                {row.cars === 1 ? "car" : "cars"}{" "}
+                {isToday ? "today" : `on ${formatKigaliMonthDay(date)}`}
+              </p>
+              <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                {unsettled ? (
+                  <>
+                    <span
+                      className="size-1.5 bg-foreground"
+                      aria-hidden="true"
+                    />
+                    <span className="text-foreground">Not settled</span>
+                  </>
+                ) : (
+                  workerDayStatusLabel(row)
+                )}
               </p>
             </div>
             {row.worker.phone ? (
@@ -287,26 +482,95 @@ function WorkerDetailSheet({
 
           <div className="overflow-hidden bg-muted">
             <div className="flex items-center justify-between gap-3 px-3 py-3">
-              <p className="text-sm text-muted-foreground">Earned today</p>
-              <p className="font-medium">{formatRwf(row.earned)}</p>
+              <p className="text-sm text-muted-foreground">
+                {isToday ? "Earned today" : "Earned"}
+              </p>
+              <p className="font-medium tabular-nums">
+                {formatRwf(row.earned)}
+              </p>
             </div>
             <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-3">
               <p className="text-sm text-muted-foreground">
                 Owner cut to remit
               </p>
-              <p className="font-medium">{formatRwf(row.remittanceOwed)}</p>
+              <p className="font-medium tabular-nums">
+                {formatRwf(row.remittanceOwed)}
+              </p>
             </div>
             {row.counterPayDue > 0 ? (
               <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-3">
                 <p className="text-sm text-muted-foreground">Pay at counter</p>
-                <p className="font-medium">{formatRwf(row.counterPayDue)}</p>
+                <p className="font-medium tabular-nums">
+                  {formatRwf(row.counterPayDue)}
+                </p>
               </div>
             ) : null}
             <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-3">
               <p className="text-sm text-muted-foreground">Advances</p>
-              <p className="font-medium">{formatRwf(row.advances)}</p>
+              <p className="font-medium tabular-nums">
+                {formatRwf(row.advances)}
+              </p>
             </div>
           </div>
+
+          {otherDays.length > 0 ? (
+            <div className="grid gap-2">
+              <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                Unsettled earlier days
+              </p>
+              <div className="overflow-hidden bg-muted">
+                {otherDays.map((day, index) => {
+                  const isSettlingDay = settlingDate === day.date
+                  const dayActionLabel = isSettlingDay
+                    ? "Settling..."
+                    : day.net < 0
+                      ? `Collect ${formatAmount(Math.abs(day.net))}`
+                      : day.net > 0
+                        ? `Pay ${formatAmount(day.net)}`
+                        : "Settle"
+
+                  return (
+                    <div
+                      key={day.date}
+                      className={cn(
+                        "flex min-h-14 items-center justify-between gap-3 px-3 py-2.5",
+                        index > 0 ? "border-t border-border" : ""
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">
+                          {formatKigaliShortWeekday(day.date)},{" "}
+                          {formatKigaliMonthDay(day.date)}
+                        </p>
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          {day.cars} {day.cars === 1 ? "car" : "cars"}
+                          {day.remittanceOwed > 0
+                            ? ` · Remit ${formatAmount(day.remittanceOwed)}`
+                            : ""}
+                          {day.advances > 0
+                            ? ` · Adv ${formatAmount(day.advances)}`
+                            : ""}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        className="min-h-11 shrink-0 px-3 text-sm tabular-nums"
+                        disabled={pending}
+                        onClick={() =>
+                          settleForDate(
+                            day.date,
+                            !hasSelectedDayUnsettled && otherDays.length === 1
+                          )
+                        }
+                      >
+                        {dayActionLabel}
+                      </Button>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
 
           <div className="overflow-hidden bg-muted">
             <button

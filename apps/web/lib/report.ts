@@ -1,3 +1,9 @@
+import {
+  kigaliDateRangeList,
+  kigaliWeekdayIndex,
+  toKigaliDate,
+  toKigaliHour,
+} from "@/lib/dates"
 import { isWashRemitted } from "@/lib/wash"
 
 export type ReportSettlementMode = "OWNER_CUT" | "PAY_AT_COUNTER"
@@ -55,6 +61,46 @@ export type ReportCategoryTotal = {
   cars: number
   charged: number
 }
+
+export type ReportChartJobInput = {
+  startedAt: Date | string
+  chargedAmount: number
+  status?: ReportWashStatus | string
+}
+
+export type ReportDailyPoint = {
+  date: string
+  cars: number
+  gross: number
+}
+
+export type ReportHourlyPoint = {
+  hour: number
+  cars: number
+  gross: number
+}
+
+export type ReportWeekdayPoint = {
+  weekday: number
+  label: string
+  cars: number
+  days: number
+  averageCars: number
+  gross: number
+}
+
+export type ReportPendingWorker = {
+  workerId: string
+  workerName: string
+  date: string
+  cars: number
+  remittanceOwed: number
+  advances: number
+  counterPayDue: number
+  net: number
+}
+
+const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const
 
 const COUNTER_COLLECTED = new Set(["CASH", "MOMO", "AIRTEL_MONEY"])
 
@@ -235,4 +281,84 @@ export function reportTotalsReconcile(totals: ReportTotals) {
         totals.remittedCollected &&
     totals.netOwnerProfit === totals.ownerCollected - totals.expenses
   )
+}
+
+export function computeDailyCarsSeries(
+  jobs: ReportChartJobInput[],
+  from: string,
+  to: string
+): ReportDailyPoint[] {
+  const dates = kigaliDateRangeList(from, to)
+  const map = new Map<string, ReportDailyPoint>(
+    dates.map((date) => [date, { date, cars: 0, gross: 0 }])
+  )
+
+  for (const job of jobs) {
+    if (job.status === "VOIDED") continue
+    const date = toKigaliDate(job.startedAt)
+    const bucket = map.get(date)
+    if (!bucket) continue
+    bucket.cars += 1
+    bucket.gross += job.chargedAmount
+  }
+
+  return dates.map((date) => map.get(date)!)
+}
+
+export function computeHourlyCarsSeries(
+  jobs: ReportChartJobInput[]
+): ReportHourlyPoint[] {
+  const carsByHour = new Array<number>(24).fill(0)
+  const grossByHour = new Array<number>(24).fill(0)
+  let minHour = 7
+  let maxHour = 19
+
+  for (const job of jobs) {
+    if (job.status === "VOIDED") continue
+    const hour = toKigaliHour(job.startedAt)
+    carsByHour[hour] = (carsByHour[hour] ?? 0) + 1
+    grossByHour[hour] = (grossByHour[hour] ?? 0) + job.chargedAmount
+    if (hour < minHour) minHour = hour
+    if (hour > maxHour) maxHour = hour
+  }
+
+  const points: ReportHourlyPoint[] = []
+  for (let hour = minHour; hour <= maxHour; hour += 1) {
+    points.push({
+      hour,
+      cars: carsByHour[hour] ?? 0,
+      gross: grossByHour[hour] ?? 0,
+    })
+  }
+  return points
+}
+
+export function computeWeekdayCarsSeries(
+  dailySeries: ReportDailyPoint[]
+): ReportWeekdayPoint[] {
+  const buckets: ReportWeekdayPoint[] = WEEKDAY_LABELS.map(
+    (label, weekday) => ({
+      weekday,
+      label,
+      cars: 0,
+      days: 0,
+      averageCars: 0,
+      gross: 0,
+    })
+  )
+
+  for (const point of dailySeries) {
+    const bucket = buckets[kigaliWeekdayIndex(point.date)]
+    if (!bucket) continue
+    bucket.cars += point.cars
+    bucket.gross += point.gross
+    bucket.days += 1
+  }
+
+  for (const bucket of buckets) {
+    bucket.averageCars =
+      bucket.days > 0 ? Math.round((bucket.cars / bucket.days) * 10) / 10 : 0
+  }
+
+  return buckets
 }

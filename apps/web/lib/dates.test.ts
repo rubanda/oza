@@ -3,9 +3,13 @@ import { describe, expect, it } from "vitest"
 import {
   addKigaliDays,
   customRangeBounds,
+  kigaliDateRangeList,
   kigaliToday,
+  kigaliWeekdayIndex,
   lastKigaliDays,
   resolveReportRange,
+  toKigaliDate,
+  toKigaliHour,
 } from "./dates"
 
 describe("resolveReportRange", () => {
@@ -81,5 +85,38 @@ describe("resolveReportRange", () => {
       from: earlier,
       to: today,
     })
+  })
+})
+
+describe("Kigali chart date helpers", () => {
+  it("converts UTC timestamps across midnight into Africa/Kigali date and hour", () => {
+    expect(toKigaliDate("2026-12-20T22:30:00Z")).toBe("2026-12-21")
+    expect(toKigaliHour("2026-12-20T22:30:00Z")).toBe(0)
+    expect(toKigaliDate("2026-12-20T21:59:59Z")).toBe("2026-12-20")
+    expect(toKigaliHour("2026-12-20T21:59:59Z")).toBe(23)
+  })
+
+  it("builds inclusive Kigali date ranges across month boundaries and handles inverted bounds", () => {
+    expect(kigaliDateRangeList("2026-12-20", "2026-12-20")).toEqual([
+      "2026-12-20",
+    ])
+    expect(kigaliDateRangeList("2026-12-20", "2026-12-26")).toHaveLength(7)
+    expect(kigaliDateRangeList("2026-12-30", "2027-01-02")).toEqual([
+      "2026-12-30",
+      "2026-12-31",
+      "2027-01-01",
+      "2027-01-02",
+    ])
+    expect(kigaliDateRangeList("2026-12-25", "2026-12-20")).toEqual([])
+  })
+
+  it("maps dates to Monday-first weekday indices (0..6)", () => {
+    expect(kigaliWeekdayIndex("2026-12-21")).toBe(0) // Mon
+    expect(kigaliWeekdayIndex("2026-12-22")).toBe(1) // Tue
+    expect(kigaliWeekdayIndex("2026-12-23")).toBe(2) // Wed
+    expect(kigaliWeekdayIndex("2026-12-24")).toBe(3) // Thu
+    expect(kigaliWeekdayIndex("2026-12-25")).toBe(4) // Fri
+    expect(kigaliWeekdayIndex("2026-12-26")).toBe(5) // Sat
+    expect(kigaliWeekdayIndex("2026-12-27")).toBe(6) // Sun
   })
 })

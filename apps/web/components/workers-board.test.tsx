@@ -2,12 +2,16 @@
  * @vitest-environment jsdom
  */
 import { cleanup, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
+
+const settleWorker = vi.fn()
+const push = vi.fn()
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     refresh: vi.fn(),
-    push: vi.fn(),
+    push,
   }),
 }))
 
@@ -16,19 +20,24 @@ vi.mock("@/actions/expenses", () => ({
 }))
 
 vi.mock("@/actions/workers", () => ({
-  settleWorker: vi.fn(),
+  settleWorker: (...args: unknown[]) => settleWorker(...args),
 }))
 
 import { WorkersBoard } from "./workers-board"
+import { addKigaliDays, kigaliToday } from "@/lib/dates"
+
+const today = kigaliToday()
 
 afterEach(() => {
   cleanup()
+  vi.clearAllMocks()
 })
 
 describe("WorkersBoard", () => {
   it("shows No washes instead of Settled for idle workers", () => {
     render(
       <WorkersBoard
+        date={today}
         rows={[
           {
             worker: {
@@ -64,5 +73,112 @@ describe("WorkersBoard", () => {
 
     expect(screen.getByText("No washes")).toBeTruthy()
     expect(screen.getByText("Settled")).toBeTruthy()
+  })
+
+  it("shows Not settled for offsetting zero-net unsettled workers and lets you settle them", async () => {
+    const user = userEvent.setup()
+    settleWorker.mockResolvedValue({ ok: true, data: undefined })
+
+    render(
+      <WorkersBoard
+        date={today}
+        rows={[
+          {
+            worker: {
+              id: "w-offset",
+              name: "Jean Bosco",
+              phone: "",
+              isActive: true,
+            },
+            cars: 2,
+            earned: 3000,
+            remittanceOwed: 1500,
+            advances: 0,
+            counterPayDue: 1500,
+            net: 0,
+          },
+          {
+            worker: {
+              id: "w-done",
+              name: "Aline Uwase",
+              phone: "",
+              isActive: true,
+            },
+            cars: 1,
+            earned: 1500,
+            remittanceOwed: 0,
+            advances: 0,
+            counterPayDue: 0,
+            net: 0,
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByRole("button", { name: "Not settled (1)" })).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "Not settled (1)" }))
+    expect(screen.getByText("Jean Bosco")).toBeTruthy()
+    expect(screen.queryByText("Aline Uwase")).toBeNull()
+    expect(screen.getByText("Not settled")).toBeTruthy()
+
+    await user.click(screen.getByRole("button", { name: /Jean Bosco/ }))
+    await user.click(screen.getByRole("button", { name: "Mark settled" }))
+
+    expect(settleWorker).toHaveBeenCalledWith({
+      workerId: "w-offset",
+      date: today,
+    })
+  })
+
+  it("surfaces earlier unsettled days even with zero washes today and settles them", async () => {
+    const user = userEvent.setup()
+    const yesterday = addKigaliDays(today, -1)
+    settleWorker.mockResolvedValue({ ok: true, data: undefined })
+
+    render(
+      <WorkersBoard
+        date={today}
+        rows={[
+          {
+            worker: {
+              id: "w-prev",
+              name: "Claude Mugisha",
+              phone: "",
+              isActive: true,
+            },
+            cars: 0,
+            earned: 0,
+            remittanceOwed: 0,
+            advances: 0,
+            counterPayDue: 0,
+            net: 0,
+            otherUnsettledDays: [
+              {
+                date: yesterday,
+                cars: 2,
+                earned: 3000,
+                remittanceOwed: 8000,
+                advances: 0,
+                counterPayDue: 0,
+                net: -8000,
+              },
+            ],
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByText("Not settled")).toBeTruthy()
+    expect(screen.getByText(/1 earlier day unsettled/)).toBeTruthy()
+    expect(screen.getByText("Collect 8,000")).toBeTruthy()
+
+    await user.click(screen.getByRole("button", { name: /Claude Mugisha/ }))
+    expect(screen.getByText("Unsettled earlier days")).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "Collect 8,000" }))
+
+    expect(settleWorker).toHaveBeenCalledWith({
+      workerId: "w-prev",
+      date: yesterday,
+    })
   })
 })

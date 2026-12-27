@@ -26,15 +26,19 @@ async function ReportPageContent({
   const params = await searchParams
   const selected = resolveReportRange(params)
   const report = await getDailyReport(carWashId, selected.from, selected.to)
-  const pendingRows =
-    selected.from === selected.to
-      ? report.workerBreakdown.filter((row) => row.net < 0)
-      : []
-  const pendingWorkers = pendingRows.length
-  const pendingCollect = pendingRows.reduce(
-    (sum, row) => sum + Math.abs(row.net),
-    0
-  )
+  const pendingSettlements = report.pendingSettlements
+  const pendingWorkers = new Set(
+    pendingSettlements.map((row) => row.workerId)
+  ).size
+  const negativeNetTotal = pendingSettlements
+    .filter((row) => row.net < 0)
+    .reduce((sum, row) => sum + Math.abs(row.net), 0)
+  const pendingCollect =
+    negativeNetTotal > 0
+      ? negativeNetTotal
+      : pendingSettlements.length > 0
+        ? report.totals.pendingRemittances
+        : 0
 
   return (
     <ReportBoard
@@ -46,6 +50,7 @@ async function ReportPageContent({
         isOwner,
         pendingWorkers,
         pendingCollect,
+        pendingSettlements,
         workers: report.workers
           .filter((worker) => worker.isActive)
           .map((worker) => ({
@@ -55,6 +60,8 @@ async function ReportPageContent({
         totals: report.totals,
         categories: report.categories,
         services: report.services,
+        dailyCars: report.dailyCars,
+        hourlyCars: report.hourlyCars,
         expenses: report.expenses.map((expense) => ({
           id: expense.id,
           type: expense.type,
@@ -75,8 +82,8 @@ function ReportLoading() {
       <div className="h-10 w-40 animate-pulse bg-muted" />
       <div className="h-12 animate-pulse bg-muted" />
       <p className="text-sm text-muted-foreground">Loading report…</p>
-      <div className="h-28 animate-pulse bg-card dark:bg-secondary" />
-      <div className="h-48 animate-pulse bg-card dark:bg-secondary" />
+      <div className="h-32 animate-pulse bg-card dark:bg-secondary" />
+      <div className="h-64 animate-pulse bg-card dark:bg-secondary" />
     </div>
   )
 }

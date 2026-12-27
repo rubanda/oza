@@ -29,6 +29,23 @@ const kigaliTimeFormatter = new Intl.DateTimeFormat("en-GB", {
   minute: "2-digit",
 })
 
+const kigaliHourFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: KIGALI,
+  hour: "2-digit",
+  hourCycle: "h23",
+})
+
+const kigaliShortWeekdayFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: KIGALI,
+  weekday: "short",
+})
+
+const kigaliMonthDayFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: KIGALI,
+  day: "numeric",
+  month: "short",
+})
+
 export const REPORT_RANGES = ["today", "1w", "1m", "3m", "custom"] as const
 export type ReportRange = (typeof REPORT_RANGES)[number]
 
@@ -188,6 +205,42 @@ export function formatKigaliPeriod(from: string, to: string) {
 export function formatKigaliTime(date: Date | string) {
   const value = typeof date === "string" ? new Date(date) : date
   return kigaliTimeFormatter.format(value)
+}
+
+export function toKigaliDate(date: Date | string) {
+  const value = typeof date === "string" ? new Date(date) : date
+  return kigaliIsoDateFormatter.format(value)
+}
+
+export function toKigaliHour(date: Date | string) {
+  const value = typeof date === "string" ? new Date(date) : date
+  const hour = Number(kigaliHourFormatter.format(value))
+  return hour % 24
+}
+
+export function kigaliDateRangeList(from: string, to: string) {
+  if (from > to) return []
+  const dates: string[] = []
+  let current = from
+  while (current <= to) {
+    dates.push(current)
+    current = addKigaliDays(current, 1)
+  }
+  return dates
+}
+
+export function kigaliWeekdayIndex(date: string) {
+  const { year, month, day } = kigaliDateParts(date)
+  const utc = new Date(Date.UTC(year, month - 1, day))
+  return (utc.getUTCDay() + 6) % 7
+}
+
+export function formatKigaliShortWeekday(date: string) {
+  return kigaliShortWeekdayFormatter.format(new Date(`${date}T12:00:00+02:00`))
+}
+
+export function formatKigaliMonthDay(date: string) {
+  return kigaliMonthDayFormatter.format(new Date(`${date}T12:00:00+02:00`))
 }
 
 export function elapsedLabel(startedAt: Date | string, now = Date.now()) {
