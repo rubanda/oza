@@ -582,6 +582,9 @@ export async function getDailyReport(
         paymentStatus: washJobs.paymentStatus,
         remittedAt: washJobs.remittedAt,
         categoryName: washJobs.categoryName,
+        serviceType: washJobs.serviceType,
+        simonize: washJobs.simonize,
+        simonizePrice: washJobs.simonizePrice,
       })
       .from(washJobs)
       .where(
@@ -628,7 +631,7 @@ export async function getDailyReport(
       .orderBy(workers.name),
   ])
 
-  const { totals, categories } = computeReportTotals(
+  const { totals, categories, services } = computeReportTotals(
     jobs,
     assignments,
     periodExpenses
@@ -654,6 +657,7 @@ export async function getDailyReport(
     workers: staff,
     totals,
     categories,
+    services,
     workerBreakdown,
   }
 }

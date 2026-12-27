@@ -217,4 +217,27 @@ describe("ReportBoard custom range", () => {
       `/dashboard/report?range=custom&from=${from}&to=${to}`
     )
   })
+
+  it("renders the By service breakdown with Wash, Cleaning, and Simonize", () => {
+    render(
+      <ReportBoard
+        data={{
+          ...reportData(),
+          services: {
+            wash: { cars: 2, charged: 9000 },
+            cleaning: { cars: 1, charged: 3000 },
+            simonize: { cars: 1, revenue: 1000 },
+          },
+        }}
+      />
+    )
+
+    expect(screen.getByText("By service")).toBeTruthy()
+    expect(screen.getByText("Wash · 2 cars")).toBeTruthy()
+    expect(screen.getByText("9,000 RWF")).toBeTruthy()
+    expect(screen.getByText("Cleaning · 1 car")).toBeTruthy()
+    expect(screen.getByText("3,000 RWF")).toBeTruthy()
+    expect(screen.getByText("Simonize add-on · 1 car")).toBeTruthy()
+    expect(screen.getByText("+ 1,000 RWF")).toBeTruthy()
+  })
 })

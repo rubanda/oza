@@ -341,4 +341,53 @@ describe("computeReportTotals", () => {
     expect(reportTotalsReconcile(dayOne.totals)).toBe(true)
     expect(reportTotalsReconcile(dayTwo.totals)).toBe(true)
   })
+
+  it("summarizes wash, cleaning, and simonize add-on totals excluding voided jobs", () => {
+    const { services } = computeReportTotals(
+      [
+        job({
+          id: "w1",
+          serviceType: "WASH",
+          simonize: true,
+          simonizePrice: 1000,
+          chargedAmount: 5000,
+        }),
+        job({
+          id: "c1",
+          serviceType: "CLEANING",
+          simonize: false,
+          simonizePrice: 0,
+          chargedAmount: 3000,
+        }),
+        job({
+          id: "c2",
+          serviceType: "CLEANING",
+          simonize: true,
+          simonizePrice: 1000,
+          chargedAmount: 4000,
+        }),
+        job({
+          id: "v1",
+          status: "VOIDED",
+          serviceType: "WASH",
+          simonize: true,
+          simonizePrice: 1000,
+          chargedAmount: 5000,
+        }),
+      ],
+      [
+        shares("w1", 2500),
+        shares("c1", 1500),
+        shares("c2", 2000),
+        shares("v1", 2500),
+      ],
+      []
+    )
+
+    expect(services).toEqual({
+      wash: { cars: 1, charged: 5000 },
+      cleaning: { cars: 2, charged: 7000 },
+      simonize: { cars: 2, revenue: 2000 },
+    })
+  })
 })

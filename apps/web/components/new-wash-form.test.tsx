@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -22,6 +22,40 @@ vi.mock("@/actions/wash-jobs", () => ({
 
 import { NewWashForm } from "./new-wash-form"
 
+const baseWorker = {
+  id: "worker-1",
+  name: "Aline Uwase",
+  commissionType: "DEFAULT" as const,
+  commissionValue: 0,
+  activeJobs: 0,
+}
+
+const smallCar = {
+  id: "cat-1",
+  name: "Small Car",
+  basePrice: 4000,
+  ownerCutAmount: 2000,
+  workerDefaultShare: 2000,
+  cleaningPrice: 3000,
+  cleaningOwnerCut: 1500,
+  cleaningWorkerShare: 1500,
+  allowsSimonize: true,
+  uses: 5,
+}
+
+const bigTruck = {
+  id: "cat-2",
+  name: "Big Truck",
+  basePrice: 8000,
+  ownerCutAmount: 4000,
+  workerDefaultShare: 4000,
+  cleaningPrice: 6000,
+  cleaningOwnerCut: 3000,
+  cleaningWorkerShare: 3000,
+  allowsSimonize: false,
+  uses: 2,
+}
+
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
@@ -37,25 +71,8 @@ describe("NewWashForm", () => {
 
     render(
       <NewWashForm
-        categories={[
-          {
-            id: "cat-1",
-            name: "Small Car",
-            basePrice: 3000,
-            ownerCutAmount: 1500,
-            workerDefaultShare: 1500,
-            uses: 1,
-          },
-        ]}
-        workers={[
-          {
-            id: "worker-1",
-            name: "Aline Uwase",
-            commissionType: "DEFAULT",
-            commissionValue: 0,
-            activeJobs: 0,
-          },
-        ]}
+        categories={[smallCar]}
+        workers={[baseWorker]}
         recentVehicles={[]}
         suggestedWorkerIds={["worker-1"]}
         defaultSettlementMode="PAY_AT_COUNTER"
@@ -69,5 +86,199 @@ describe("NewWashForm", () => {
     expect(createWashJob).toHaveBeenCalled()
     expect(refresh).not.toHaveBeenCalled()
     expect(screen.getByText("QA4TEST is in the queue.")).toBeTruthy()
+  })
+
+  it("defaults to Wash and switches price when selecting Cleaning", async () => {
+    const user = userEvent.setup()
+    createWashJob.mockResolvedValue({
+      ok: true,
+      data: { washJobId: "job-2", plate: "RAB100A" },
+    })
+
+    render(
+      <NewWashForm
+        categories={[smallCar]}
+        workers={[baseWorker]}
+        recentVehicles={[]}
+        suggestedWorkerIds={["worker-1"]}
+        defaultSettlementMode="PAY_AT_COUNTER"
+      />
+    )
+
+    await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAB100A")
+    expect(
+      screen.getByRole("button", { name: /Start Wash · 4,000 RWF/ })
+    ).toBeTruthy()
+
+    await user.click(screen.getByRole("radio", { name: /Cleaning/ }))
+    expect(
+      screen.getByRole("button", { name: /Start Wash · 3,000 RWF/ })
+    ).toBeTruthy()
+
+    await user.click(screen.getByRole("button", { name: /Aline Uwase/ }))
+    await user.click(
+      screen.getByRole("button", { name: /Start Wash · 3,000 RWF/ })
+    )
+
+    expect(createWashJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        serviceType: "CLEANING",
+        simonize: false,
+        chargedAmount: 3000,
+        ownerExpectedCut: 1500,
+        workerShares: [{ workerId: "worker-1", shareAmount: 1500 }],
+      })
+    )
+  })
+
+  it("expands inline worker share editor on Simonize and recalculates owner cut", async () => {
+    const user = userEvent.setup()
+    createWashJob.mockResolvedValue({
+      ok: true,
+      data: { washJobId: "job-3", plate: "RAC200B" },
+    })
+
+    render(
+      <NewWashForm
+        categories={[smallCar, bigTruck]}
+        workers={[baseWorker]}
+        recentVehicles={[]}
+        suggestedWorkerIds={["worker-1"]}
+        defaultSettlementMode="PAY_AT_COUNTER"
+      />
+    )
+
+    await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAC200B")
+    await user.click(screen.getByRole("switch", { name: /Add Simonize/ }))
+
+    expect(
+      screen.getByRole("button", { name: /Start Wash · 5,000 RWF/ })
+    ).toBeTruthy()
+
+    const workerShareInput = screen.getByLabelText("Worker share (RWF)")
+    await user.clear(workerShareInput)
+    await user.type(workerShareInput, "2200")
+
+    expect(screen.getByText("Owner's cut: 2,800 RWF")).toBeTruthy()
+
+    await user.click(screen.getByRole("button", { name: /Aline Uwase/ }))
+    await user.click(
+      screen.getByRole("button", { name: /Start Wash · 5,000 RWF/ })
+    )
+
+    expect(createWashJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        serviceType: "WASH",
+        simonize: true,
+        chargedAmount: 5000,
+        ownerExpectedCut: 2800,
+        workerShares: [{ workerId: "worker-1", shareAmount: 2200 }],
+      })
+    )
+  })
+
+  it("hides and unchecks Simonize when switching to a truck", async () => {
+    const user = userEvent.setup()
+
+    render(
+      <NewWashForm
+        categories={[smallCar, bigTruck]}
+        workers={[baseWorker]}
+        recentVehicles={[]}
+        suggestedWorkerIds={["worker-1"]}
+        defaultSettlementMode="PAY_AT_COUNTER"
+      />
+    )
+
+    await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAD300C")
+    await user.click(screen.getByRole("switch", { name: /Add Simonize/ }))
+    expect(
+      screen.getByRole("button", { name: /Start Wash · 5,000 RWF/ })
+    ).toBeTruthy()
+
+    await user.click(screen.getByRole("radio", { name: /Big Truck/ }))
+    expect(screen.queryByRole("switch", { name: /Add Simonize/ })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: /Start Wash · 8,000 RWF/ })
+    ).toBeTruthy()
+  })
+
+  it("supports searching vehicles in the More vehicles sheet when there are more than 6", async () => {
+    const user = userEvent.setup()
+    const models = [
+      { ...smallCar, id: "m1", name: "Prius", uses: 10 },
+      { ...smallCar, id: "m2", name: "RAV4", uses: 9 },
+      { ...smallCar, id: "m3", name: "Sorento", uses: 8 },
+      { ...smallCar, id: "m4", name: "Hyundai", uses: 7 },
+      { ...smallCar, id: "m5", name: "Corolla", uses: 6 },
+      { ...smallCar, id: "m6", name: "Hilux", uses: 5 },
+      { ...bigTruck, id: "m7", name: "Fuso Truck", uses: 1 },
+    ]
+
+    render(
+      <NewWashForm
+        categories={models}
+        workers={[baseWorker]}
+        recentVehicles={[]}
+        suggestedWorkerIds={["worker-1"]}
+        defaultSettlementMode="PAY_AT_COUNTER"
+      />
+    )
+
+    await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAE400D")
+    await user.click(screen.getByRole("button", { name: /More \(4\)/ }))
+
+    const dialog = screen.getByRole("dialog", { name: "Vehicle" })
+    const search = within(dialog).getByPlaceholderText("Search 7 vehicles...")
+    await user.type(search, "Hyundai")
+
+    expect(within(dialog).getByRole("button", { name: /Hyundai/ })).toBeTruthy()
+    expect(
+      within(dialog).queryByRole("button", { name: /Fuso Truck/ })
+    ).toBeNull()
+  })
+
+  it("lets Customize pricing adjust charged amount and worker share in PAY_AT_COUNTER mode", async () => {
+    const user = userEvent.setup()
+    createWashJob.mockResolvedValue({
+      ok: true,
+      data: { washJobId: "job-4", plate: "RAF500E" },
+    })
+
+    render(
+      <NewWashForm
+        categories={[smallCar]}
+        workers={[baseWorker]}
+        recentVehicles={[]}
+        suggestedWorkerIds={["worker-1"]}
+        defaultSettlementMode="PAY_AT_COUNTER"
+      />
+    )
+
+    await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAF500E")
+    await user.click(screen.getByRole("button", { name: /Customize/ }))
+
+    const charged = screen.getByLabelText("Charged amount (RWF)")
+    const workerShare = screen.getByLabelText("Worker share (RWF)")
+    await user.clear(charged)
+    await user.type(charged, "6000")
+    await user.clear(workerShare)
+    await user.type(workerShare, "2500")
+
+    expect(screen.getByText("Owner's cut: 3,500 RWF")).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "Apply" }))
+
+    await user.click(screen.getByRole("button", { name: /Aline Uwase/ }))
+    await user.click(
+      screen.getByRole("button", { name: /Start Wash · 6,000 RWF/ })
+    )
+
+    expect(createWashJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chargedAmount: 6000,
+        ownerExpectedCut: 3500,
+        workerShares: [{ workerId: "worker-1", shareAmount: 2500 }],
+      })
+    )
   })
 })

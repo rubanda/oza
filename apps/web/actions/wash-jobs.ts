@@ -14,8 +14,10 @@ import {
 } from "@/db/schema"
 import { fail, ok } from "@/lib/action-result"
 import {
+  DEFAULT_SIMONIZE_PRICING,
   PAYMENT_STATUSES,
   SETTLEMENT_MODES,
+  WASH_SERVICE_TYPES,
   WASH_STATUSES,
 } from "@/lib/constants"
 import { createId } from "@/lib/ids"
@@ -30,6 +32,8 @@ import { requireCarWashSession } from "@/lib/session"
 const createWashSchema = z.object({
   plate: z.string().trim().min(3).max(20),
   categoryId: z.string().min(1),
+  serviceType: z.enum(WASH_SERVICE_TYPES).default("WASH"),
+  simonize: z.boolean().default(false),
   chargedAmount: z.number().int().min(0),
   ownerExpectedCut: z.number().int().min(0),
   settlementMode: z.enum(SETTLEMENT_MODES),
@@ -116,7 +120,10 @@ export async function createWashJob(input: unknown) {
       )
       .limit(1),
     db
-      .select({ enabledPaymentMethods: carWashes.enabledPaymentMethods })
+      .select({
+        enabledPaymentMethods: carWashes.enabledPaymentMethods,
+        simonizePrice: carWashes.simonizePrice,
+      })
       .from(carWashes)
       .where(eq(carWashes.id, carWashId))
       .limit(1),
@@ -133,6 +140,14 @@ export async function createWashJob(input: unknown) {
   ])
 
   if (!category) return fail("Choose a vehicle category.")
+
+  if (parsed.data.simonize && !category.allowsSimonize) {
+    return fail("Simonize is not available for this vehicle.")
+  }
+
+  const appliedSimonizePrice = parsed.data.simonize
+    ? (carWash?.simonizePrice ?? DEFAULT_SIMONIZE_PRICING.simonizePrice)
+    : 0
 
   if (
     !isPaymentMethodAllowed(
@@ -179,6 +194,9 @@ export async function createWashJob(input: unknown) {
       plate,
       categoryId: category.id,
       categoryName: category.name,
+      serviceType: parsed.data.serviceType,
+      simonize: parsed.data.simonize,
+      simonizePrice: appliedSimonizePrice,
       chargedAmount: parsed.data.chargedAmount,
       ownerExpectedCut,
       settlementMode: parsed.data.settlementMode,

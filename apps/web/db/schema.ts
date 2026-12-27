@@ -25,6 +25,10 @@ export const washStatusEnum = pgEnum("wash_status", [
   "DONE",
   "VOIDED",
 ])
+export const washServiceTypeEnum = pgEnum("wash_service_type", [
+  "CLEANING",
+  "WASH",
+])
 export const paymentStatusEnum = pgEnum("payment_status", [
   "UNPAID",
   "CASH",
@@ -62,6 +66,9 @@ export const carWashes = pgTable("car_washes", {
   enabledPaymentMethods: text("enabled_payment_methods")
     .notNull()
     .default("CASH,MOMO,AIRTEL_MONEY"),
+  simonizePrice: integer("simonize_price").notNull().default(1000),
+  simonizeOwnerCut: integer("simonize_owner_cut").notNull().default(500),
+  simonizeWorkerShare: integer("simonize_worker_share").notNull().default(500),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -191,6 +198,12 @@ export const vehicleCategories = pgTable(
     basePrice: integer("base_price").notNull(),
     ownerCutAmount: integer("owner_cut_amount").notNull(),
     workerDefaultShare: integer("worker_default_share").notNull(),
+    cleaningPrice: integer("cleaning_price").notNull().default(3000),
+    cleaningOwnerCut: integer("cleaning_owner_cut").notNull().default(1500),
+    cleaningWorkerShare: integer("cleaning_worker_share")
+      .notNull()
+      .default(1500),
+    allowsSimonize: boolean("allows_simonize").notNull().default(true),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -249,6 +262,9 @@ export const washJobs = pgTable(
       onDelete: "set null",
     }),
     categoryName: text("category_name").notNull(),
+    serviceType: washServiceTypeEnum("service_type").notNull().default("WASH"),
+    simonize: boolean("simonize").notNull().default(false),
+    simonizePrice: integer("simonize_price").notNull().default(0),
     chargedAmount: integer("charged_amount").notNull(),
     ownerExpectedCut: integer("owner_expected_cut").notNull(),
     settlementMode: settlementModeEnum("settlement_mode").notNull(),

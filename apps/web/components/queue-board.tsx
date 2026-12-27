@@ -27,6 +27,7 @@ import {
   isWashRemitted,
   staleWashLabel,
   washPaymentLine,
+  washServiceSummary,
 } from "@/lib/wash"
 
 type PaymentStatus =
@@ -36,6 +37,9 @@ type QueueJob = {
   id: string
   plate: string
   categoryName: string
+  serviceType?: "CLEANING" | "WASH"
+  simonize?: boolean
+  simonizePrice?: number
   chargedAmount: number
   ownerExpectedCut: number
   settlementMode: "OWNER_CUT" | "PAY_AT_COUNTER"
@@ -202,7 +206,8 @@ export function QueueBoard({
                       {formatPlate(job.plate)}
                     </span>
                     <span className="mt-0.5 block truncate text-sm text-muted-foreground">
-                      {job.categoryName} · {fullWorkerNames(job.workers)} ·{" "}
+                      {job.categoryName} · {washServiceSummary(job)} ·{" "}
+                      {fullWorkerNames(job.workers)} ·{" "}
                       {elapsedLabel(job.startedAt)}
                     </span>
                     {stale ? (
@@ -353,8 +358,8 @@ function WashDetailSheet({
                 {formatPlate(job.plate)}
               </p>
               <p className="mt-1 text-sm text-muted-foreground">
-                {job.categoryName} · {fullWorkerNames(job.workers)} ·{" "}
-                {elapsedLabel(job.startedAt)}
+                {job.categoryName} · {washServiceSummary(job)} ·{" "}
+                {fullWorkerNames(job.workers)} · {elapsedLabel(job.startedAt)}
               </p>
               {isStaleWash(job) ? (
                 <p className="mt-2 text-sm font-medium">
@@ -509,7 +514,7 @@ function WashDetailSheet({
         title="Void this wash?"
         description={
           job
-            ? `${formatPlate(job.plate)} · ${job.categoryName} · ${formatRwf(job.chargedAmount)}`
+            ? `${formatPlate(job.plate)} · ${job.categoryName} · ${washServiceSummary(job)} · ${formatRwf(job.chargedAmount)}`
             : undefined
         }
         confirmLabel="Void wash"

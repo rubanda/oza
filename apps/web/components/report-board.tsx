@@ -25,6 +25,7 @@ import {
   type ReportRange,
 } from "@/lib/dates"
 import { formatAmount, formatRwf, parseRwfInput } from "@/lib/money"
+import type { ReportServiceSummary } from "@/lib/report"
 
 type ExpenseType = keyof typeof EXPENSE_LABELS
 
@@ -63,7 +64,14 @@ type ReportData = {
     netOwnerProfit: number
   }
   categories: { name: string; cars: number; charged: number }[]
+  services?: ReportServiceSummary
   expenses: ReportExpense[]
+}
+
+const EMPTY_SERVICES: ReportServiceSummary = {
+  wash: { cars: 0, charged: 0 },
+  cleaning: { cars: 0, charged: 0 },
+  simonize: { cars: 0, revenue: 0 },
 }
 
 const RANGE_CHIPS: { id: ReportRange; label: string }[] = [
@@ -162,6 +170,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
   }, [data, requestedKey, serverKey])
 
   const view = serverKey === requestedKey ? data : snapshot
+  const services = view.services ?? EMPTY_SERVICES
   const loading =
     isPending ||
     serverKey !== requestedKey ||
@@ -177,6 +186,12 @@ export function ReportBoard({ data }: { data: ReportData }) {
 
   const selectedExpense =
     view.expenses.find((expense) => expense.id === selectedExpenseId) ?? null
+    const maxServiceCharged = Math.max(
+    0,
+    services.wash.charged,
+    services.cleaning.charged,
+    services.simonize.revenue
+  )
   const maxCharged = Math.max(
     0,
     ...view.categories.map((category) => category.charged)
@@ -230,8 +245,15 @@ export function ReportBoard({ data }: { data: ReportData }) {
         `- ${category.name}: ${category.cars} · ${formatRwf(category.charged)}`
       )
     }
+    lines.push(
+      "",
+      "By service:",
+      `- Wash: ${services.wash.cars} · ${formatRwf(services.wash.charged)}`,
+      `- Cleaning: ${services.cleaning.cars} · ${formatRwf(services.cleaning.charged)}`,
+      `- Simonize add-on: ${services.simonize.cars} · +${formatRwf(services.simonize.revenue)}`
+    )
     return lines.join("\n")
-  }, [view, periodLabel])
+  }, [view, periodLabel, services])
 
   function navigate(href: string, key: string) {
     setRequestedKey(key)
@@ -581,6 +603,75 @@ export function ReportBoard({ data }: { data: ReportData }) {
                       : "No washes in this period."}
                   </p>
                 ) : null}
+              </>
+            )}
+          </div>
+        </section>
+
+        <section className="grid gap-2">
+          <h2 className="text-sm text-muted-foreground">By service</h2>
+          <div className="overflow-hidden bg-card dark:bg-secondary">
+            {loading ? (
+              <>
+                <SkeletonRow />
+                <SkeletonRow />
+                <SkeletonRow />
+              </>
+            ) : (
+              <>
+                {[
+                  {
+                    label: "Wash",
+                    cars: services.wash.cars,
+                    amount: services.wash.charged,
+                    display: formatRwf(services.wash.charged),
+                  },
+                  {
+                    label: "Cleaning",
+                    cars: services.cleaning.cars,
+                    amount: services.cleaning.charged,
+                    display: formatRwf(services.cleaning.charged),
+                  },
+                  {
+                    label: "Simonize add-on",
+                    cars: services.simonize.cars,
+                    amount: services.simonize.revenue,
+                    display: `+ ${formatRwf(services.simonize.revenue)}`,
+                  },
+                ].map((service, index) => (
+                  <div
+                    key={service.label}
+                    className={cn(
+                      "px-4 py-3",
+                      index > 0 ? "border-t border-border" : ""
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="font-medium">
+                        {service.label} · {service.cars}{" "}
+                        {service.cars === 1 ? "car" : "cars"}
+                      </p>
+                      <p className="font-medium">{service.display}</p>
+                    </div>
+                    {service.amount > 0 ? (
+                      <div className="mt-2 h-1.5 bg-muted">
+                        <div
+                          className="h-full bg-foreground"
+                          style={{
+                            width: `${
+                              maxServiceCharged > 0
+                                ? Math.max(
+                                    8,
+                                    (service.amount / maxServiceCharged) * 100
+                                  )
+                                : 0
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
               </>
             )}
           </div>

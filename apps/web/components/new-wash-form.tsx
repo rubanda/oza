@@ -10,8 +10,19 @@ import { createWashJob, searchVehiclesByPlate } from "@/actions/wash-jobs"
 import { BottomSheet } from "@/components/bottom-sheet"
 import { EquipmentAlert } from "@/components/equipment-alert"
 import { Input, Label } from "@/components/ui/field"
-import { PAYMENT_LABELS, SETTLEMENT_LABELS } from "@/lib/constants"
-import { formatAmount, formatRwf, parseRwfInput } from "@/lib/money"
+import {
+  computeWashServicePricing,
+  type SimonizePricing,
+} from "@/lib/category-pricing"
+import {
+  DEFAULT_SIMONIZE_PRICING,
+  PAYMENT_LABELS,
+  SETTLEMENT_LABELS,
+  WASH_SERVICE_LABELS,
+  WASH_SERVICE_TYPES,
+  type WashServiceType,
+} from "@/lib/constants"
+import { formatRwf, parseRwfInput } from "@/lib/money"
 import {
   parseEnabledPaymentMethods,
   washPaymentOptions,
@@ -20,6 +31,7 @@ import {
 } from "@/lib/payment-methods"
 import { formatPlate, normalizePlate } from "@/lib/plate"
 import { calculateWorkerShares } from "@/lib/shares"
+import { washServiceSummary } from "@/lib/wash"
 
 const QUICK_CATEGORY_LIMIT = 3
 const QUICK_WORKER_LIMIT = 4
@@ -30,7 +42,44 @@ type Category = {
   basePrice: number
   ownerCutAmount: number
   workerDefaultShare: number
+  cleaningPrice?: number
+  cleaningOwnerCut?: number
+  cleaningWorkerShare?: number
+  allowsSimonize?: boolean
   uses: number
+}
+
+type NormalizedCategory = {
+  id: string
+  name: string
+  basePrice: number
+  ownerCutAmount: number
+  workerDefaultShare: number
+  cleaningPrice: number
+  cleaningOwnerCut: number
+  cleaningWorkerShare: number
+  allowsSimonize: boolean
+  uses: number
+}
+
+function normalizeCategory(category: Category): NormalizedCategory {
+  const cleaningPrice =
+    category.cleaningPrice ??
+    (category.basePrice >= 2000
+      ? category.basePrice - 1000
+      : category.basePrice)
+  const cleaningOwnerCut =
+    category.cleaningOwnerCut ?? Math.floor(cleaningPrice / 2)
+  const cleaningWorkerShare =
+    category.cleaningWorkerShare ?? cleaningPrice - cleaningOwnerCut
+
+  return {
+    ...category,
+    cleaningPrice,
+    cleaningOwnerCut,
+    cleaningWorkerShare,
+    allowsSimonize: category.allowsSimonize ?? true,
+  }
 }
 
 type Worker = {
@@ -53,11 +102,12 @@ type PaymentStatus = WashPaymentOption
 type SettlementMode = "OWNER_CUT" | "PAY_AT_COUNTER"
 
 export function NewWashForm({
-  categories,
+  categories: rawCategories,
   workers,
   recentVehicles,
   suggestedWorkerIds,
   defaultSettlementMode,
+  simonizePricing = DEFAULT_SIMONIZE_PRICING,
   outOfService = [],
   enabledPaymentMethods = parseEnabledPaymentMethods(undefined),
 }: {
@@ -66,21 +116,46 @@ export function NewWashForm({
   recentVehicles: VehicleHit[]
   suggestedWorkerIds: string[]
   defaultSettlementMode: SettlementMode
+  simonizePricing?: SimonizePricing
   outOfService?: { id: string; name: string }[]
   enabledPaymentMethods?: ConfigurablePaymentMethod[]
 }) {
+  const categories = useMemo(
+    () => rawCategories.map(normalizeCategory),
+    [rawCategories]
+  )
   const paymentOptions = washPaymentOptions(enabledPaymentMethods)
   const defaultCategory = categories[0]
+  const defaultPricing = defaultCategory
+    ? computeWashServicePricing({
+        category: defaultCategory,
+        serviceType: "WASH",
+        simonize: false,
+        simonizePricing,
+      })
+    : {
+        chargedAmount: 0,
+        ownerExpectedCut: 0,
+        workerDefaultShare: 0,
+        appliedSimonize: false,
+        appliedSimonizePrice: 0,
+      }
+
   const [plate, setPlate] = useState("")
   const [hits, setHits] = useState<VehicleHit[]>([])
   const [visitCount, setVisitCount] = useState<number | null>(null)
   const [categoryId, setCategoryId] = useState(defaultCategory?.id ?? "")
+  const [serviceType, setServiceType] = useState<WashServiceType>("WASH")
+  const [simonize, setSimonize] = useState(false)
   const [settlementMode, setSettlementMode] = useState(defaultSettlementMode)
   const [chargedAmount, setChargedAmount] = useState(
-    defaultCategory?.basePrice ?? 0
+    defaultPricing.chargedAmount
   )
   const [ownerExpectedCut, setOwnerExpectedCut] = useState(
-    defaultCategory?.ownerCutAmount ?? 0
+    defaultPricing.ownerExpectedCut
+  )
+  const [customWorkerShare, setCustomWorkerShare] = useState<number | null>(
+    null
   )
   const [selectedWorkerIds, setSelectedWorkerIds] = useState<string[]>([])
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>("UNPAID")
@@ -90,18 +165,21 @@ export function NewWashForm({
   const [sheet, setSheet] = useState<
     "sizes" | "workers" | "pricing" | "payment" | null
   >(null)
+  const [categoryQuery, setCategoryQuery] = useState("")
   const [workerQuery, setWorkerQuery] = useState("")
   const [draftSettlement, setDraftSettlement] = useState(defaultSettlementMode)
   const [draftCharged, setDraftCharged] = useState(
-    String(defaultCategory?.basePrice ?? 0)
+    String(defaultPricing.chargedAmount)
   )
-  const [draftCut, setDraftCut] = useState(
-    String(defaultCategory?.ownerCutAmount ?? 0)
+  const [draftWorkerShare, setDraftWorkerShare] = useState(
+    String(defaultPricing.workerDefaultShare)
   )
 
   const category =
     categories.find((item) => item.id === categoryId) ?? defaultCategory
   const plateReady = normalizePlate(plate).length >= 3
+  const allowsSimonize = Boolean(category?.allowsSimonize)
+  const effectiveSimonize = Boolean(simonize && allowsSimonize)
 
   useEffect(() => {
     const query = normalizePlate(plate)
@@ -122,6 +200,24 @@ export function NewWashForm({
     }
   }, [plate, visitCount])
 
+  const servicePricing = useMemo(() => {
+    if (!category) {
+      return {
+        chargedAmount: 0,
+        ownerExpectedCut: 0,
+        workerDefaultShare: 0,
+        appliedSimonize: false,
+        appliedSimonizePrice: 0,
+      }
+    }
+    return computeWashServicePricing({
+      category,
+      serviceType,
+      simonize: effectiveSimonize,
+      simonizePricing,
+    })
+  }, [category, serviceType, effectiveSimonize, simonizePricing])
+
   const selectedWorkers = workers.filter((worker) =>
     selectedWorkerIds.includes(worker.id)
   )
@@ -131,16 +227,41 @@ export function NewWashForm({
       workers: selectedWorkers,
       chargedAmount,
       ownerExpectedCut,
-      workerDefaultShare: category.workerDefaultShare,
+      workerDefaultShare: servicePricing.workerDefaultShare,
       settlementMode,
+      workerShareOverride: customWorkerShare,
     })
   }, [
     category,
     selectedWorkers,
     chargedAmount,
     ownerExpectedCut,
+    servicePricing.workerDefaultShare,
     settlementMode,
+    customWorkerShare,
   ])
+
+  const effectiveWorkerTotal = useMemo(() => {
+    if (customWorkerShare != null) return customWorkerShare
+    if (selectedWorkers.length > 0) {
+      return autoShares.reduce((sum, share) => sum + share.shareAmount, 0)
+    }
+    if (settlementMode === "OWNER_CUT") {
+      return Math.max(0, chargedAmount - ownerExpectedCut)
+    }
+    return servicePricing.workerDefaultShare
+  }, [
+    customWorkerShare,
+    selectedWorkers.length,
+    autoShares,
+    settlementMode,
+    chargedAmount,
+    ownerExpectedCut,
+    servicePricing.workerDefaultShare,
+  ])
+
+  const workerShareInvalid = effectiveWorkerTotal > chargedAmount
+  const effectiveOwnerCut = Math.max(0, chargedAmount - effectiveWorkerTotal)
 
   const quickCategories = useMemo(() => {
     const top = categories.slice(0, QUICK_CATEGORY_LIMIT)
@@ -154,6 +275,12 @@ export function NewWashForm({
     0,
     categories.length - quickCategories.length
   )
+
+  const visibleSheetCategories = useMemo(() => {
+    const needle = categoryQuery.trim().toLowerCase()
+    if (!needle) return categories
+    return categories.filter((item) => item.name.toLowerCase().includes(needle))
+  }, [categories, categoryQuery])
 
   const quickWorkers = useMemo(() => {
     const suggested = suggestedWorkerIds
@@ -177,10 +304,37 @@ export function NewWashForm({
     (worker) => worker.activeJobs > 0
   )
 
-  function applyCategory(next: Category) {
-    setCategoryId(next.id)
-    setChargedAmount(next.basePrice)
-    setOwnerExpectedCut(next.ownerCutAmount)
+  function applyPricingFromSelection(
+    nextCategory: NormalizedCategory,
+    nextServiceType: WashServiceType,
+    nextSimonize: boolean
+  ) {
+    const pricing = computeWashServicePricing({
+      category: nextCategory,
+      serviceType: nextServiceType,
+      simonize: nextSimonize,
+      simonizePricing,
+    })
+    setCategoryId(nextCategory.id)
+    setServiceType(nextServiceType)
+    setSimonize(pricing.appliedSimonize)
+    setChargedAmount(pricing.chargedAmount)
+    setOwnerExpectedCut(pricing.ownerExpectedCut)
+    setCustomWorkerShare(null)
+  }
+
+  function applyCategory(next: NormalizedCategory) {
+    applyPricingFromSelection(next, serviceType, simonize)
+  }
+
+  function selectServiceType(nextServiceType: WashServiceType) {
+    if (!category) return
+    applyPricingFromSelection(category, nextServiceType, effectiveSimonize)
+  }
+
+  function toggleSimonize() {
+    if (!category || !category.allowsSimonize) return
+    applyPricingFromSelection(category, serviceType, !effectiveSimonize)
   }
 
   function toggleWorker(workerId: string) {
@@ -202,36 +356,46 @@ export function NewWashForm({
   function openPricing() {
     setDraftSettlement(settlementMode)
     setDraftCharged(String(chargedAmount))
-    setDraftCut(String(ownerExpectedCut))
+    setDraftWorkerShare(String(effectiveWorkerTotal))
     setSheet("pricing")
   }
 
+  const parsedDraftCharged = parseRwfInput(draftCharged)
+  const parsedDraftWorkerShare = parseRwfInput(draftWorkerShare)
+  const draftSplitInvalid = parsedDraftWorkerShare > parsedDraftCharged
+  const draftOwnerCut = Math.max(0, parsedDraftCharged - parsedDraftWorkerShare)
+
   function applyPricing() {
-    const nextCharged = parseRwfInput(draftCharged)
-    const nextCut = parseRwfInput(draftCut)
-    if (draftSettlement === "OWNER_CUT" && nextCut > nextCharged) {
-      setError("Owner cut cannot be higher than the charged amount.")
+    if (draftSplitInvalid) {
+      setError("Worker share cannot be higher than the charged amount.")
       return
     }
     setError(null)
     setSettlementMode(draftSettlement)
-    setChargedAmount(nextCharged)
-    setOwnerExpectedCut(
-      draftSettlement === "OWNER_CUT"
-        ? nextCut
-        : (category?.ownerCutAmount ?? 0)
-    )
+    setChargedAmount(parsedDraftCharged)
+    setCustomWorkerShare(parsedDraftWorkerShare)
+    setOwnerExpectedCut(parsedDraftCharged - parsedDraftWorkerShare)
     setSheet(null)
   }
 
   function resetPricingDraft() {
     if (!category) return
+    const defaults = computeWashServicePricing({
+      category,
+      serviceType,
+      simonize: effectiveSimonize,
+      simonizePricing,
+    })
     setDraftSettlement(defaultSettlementMode)
-    setDraftCharged(String(category.basePrice))
-    setDraftCut(String(category.ownerCutAmount))
+    setDraftCharged(String(defaults.chargedAmount))
+    setDraftWorkerShare(String(defaults.workerDefaultShare))
   }
 
   async function onSubmit() {
+    if (workerShareInvalid) {
+      setError("Worker share cannot be higher than the charged amount.")
+      return
+    }
     setPending(true)
     setError(null)
     setSuccess(null)
@@ -239,8 +403,10 @@ export function NewWashForm({
     const result = await createWashJob({
       plate,
       categoryId,
+      serviceType,
+      simonize: effectiveSimonize,
       chargedAmount,
-      ownerExpectedCut,
+      ownerExpectedCut: effectiveOwnerCut,
       settlementMode,
       paymentStatus,
       workerShares: selectedWorkerIds.map((workerId) => ({
@@ -264,17 +430,34 @@ export function NewWashForm({
     setSelectedWorkerIds([])
     setPaymentStatus("UNPAID")
     setSettlementMode(defaultSettlementMode)
-    if (defaultCategory) applyCategory(defaultCategory)
+    if (defaultCategory) applyPricingFromSelection(defaultCategory, "WASH", false)
     setSheet(null)
+    setCategoryQuery("")
     setWorkerQuery("")
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
   const startHint = !plateReady
     ? "Enter a plate number to continue"
-    : selectedWorkerIds.length === 0
-      ? "Select a worker to continue"
-      : null
+    : workerShareInvalid
+      ? "Worker share cannot be higher than the charged amount"
+      : selectedWorkerIds.length === 0
+        ? "Select a worker to continue"
+        : null
+
+  const popularSheetCategories = visibleSheetCategories.filter(
+    (item) => item.uses > 0
+  )
+  const hasPopularSheetCategories =
+    categoryQuery.trim().length === 0 && popularSheetCategories.length > 0
+  const popularTopCategories = hasPopularSheetCategories
+    ? popularSheetCategories.slice(0, 3)
+    : []
+  const otherSheetCategories = hasPopularSheetCategories
+    ? visibleSheetCategories.filter(
+        (item) => !popularTopCategories.some((pop) => pop.id === item.id)
+      )
+    : visibleSheetCategories
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 pb-[calc(9rem+env(safe-area-inset-bottom,0px))] md:pb-24">
@@ -382,18 +565,22 @@ export function NewWashForm({
         <div className="wash-reveal grid gap-6">
           <section className="grid gap-2">
             <div className="flex items-center justify-between gap-3">
-              <p className="text-sm text-muted-foreground">Vehicle size</p>
+              <p className="text-sm text-muted-foreground">Vehicle</p>
               <p className="text-sm text-muted-foreground">
                 {categories.length} option{categories.length === 1 ? "" : "s"}
               </p>
             </div>
             <div
               role="radiogroup"
-              aria-label="Vehicle size"
+              aria-label="Vehicle"
               className="grid grid-cols-2 gap-2"
             >
               {quickCategories.map((item) => {
                 const selected = item.id === categoryId
+                const itemPrice =
+                  serviceType === "CLEANING"
+                    ? item.cleaningPrice
+                    : item.basePrice
                 return (
                   <button
                     key={item.id}
@@ -421,7 +608,7 @@ export function NewWashForm({
                           : "text-sm text-muted-foreground"
                       }
                     >
-                      {formatRwf(item.basePrice)}
+                      {formatRwf(itemPrice)}
                     </span>
                   </button>
                 )
@@ -457,6 +644,126 @@ export function NewWashForm({
               ) : null}
             </div>
           </section>
+
+          {category ? (
+            <section className="grid gap-2">
+              <p className="text-sm text-muted-foreground">Service</p>
+              <div
+                role="radiogroup"
+                aria-label="Service"
+                className="grid grid-cols-2 gap-2"
+              >
+                {WASH_SERVICE_TYPES.map((type) => {
+                  const selected = serviceType === type
+                  const price =
+                    type === "CLEANING"
+                      ? category.cleaningPrice
+                      : category.basePrice
+                  return (
+                    <button
+                      key={type}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => selectServiceType(type)}
+                      className={cn(
+                        "flex min-h-16 flex-col items-start justify-center px-3 text-left",
+                        selected
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-card text-foreground dark:bg-secondary"
+                      )}
+                    >
+                      <span className="flex w-full items-center justify-between gap-2">
+                        <span className="font-medium">
+                          {WASH_SERVICE_LABELS[type]}
+                        </span>
+                        {selected ? (
+                          <Check className="size-4" aria-hidden="true" />
+                        ) : null}
+                      </span>
+                      <span
+                        className={
+                          selected
+                            ? "text-sm text-primary-foreground/80"
+                            : "text-sm text-muted-foreground"
+                        }
+                      >
+                        {formatRwf(price)}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {allowsSimonize ? (
+                <div className="overflow-hidden bg-card dark:bg-secondary">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={effectiveSimonize}
+                    onClick={toggleSimonize}
+                    className="flex min-h-14 w-full items-center justify-between gap-3 px-3 text-left"
+                  >
+                    <span>
+                      <span className="block font-medium">Add Simonize</span>
+                      <span className="block text-sm text-muted-foreground">
+                        + {formatRwf(simonizePricing.simonizePrice)}
+                      </span>
+                    </span>
+                    <span
+                      className={cn(
+                        "relative h-8 w-14 shrink-0",
+                        effectiveSimonize ? "bg-primary" : "bg-border"
+                      )}
+                      aria-hidden="true"
+                    >
+                      <span
+                        className={cn(
+                          "absolute top-1 left-1 size-6 transition-transform duration-150",
+                          effectiveSimonize
+                            ? "translate-x-6 bg-primary-foreground"
+                            : "translate-x-0 bg-foreground"
+                        )}
+                      />
+                    </span>
+                  </button>
+                  {effectiveSimonize ? (
+                    <div className="grid gap-2 border-t border-border px-3 py-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <Label htmlFor="simonizeWorkerShare">
+                          Worker share (RWF)
+                        </Label>
+                        <span className="text-sm text-muted-foreground">
+                          Owner&apos;s cut: {formatRwf(effectiveOwnerCut)}
+                        </span>
+                      </div>
+                      <Input
+                        id="simonizeWorkerShare"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        value={String(effectiveWorkerTotal)}
+                        onChange={(event) => {
+                          const nextWorkerShare = parseRwfInput(
+                            event.target.value
+                          )
+                          setCustomWorkerShare(nextWorkerShare)
+                          setOwnerExpectedCut(
+                            Math.max(0, chargedAmount - nextWorkerShare)
+                          )
+                        }}
+                      />
+                      {workerShareInvalid ? (
+                        <p className="text-sm" role="alert">
+                          Worker share cannot be higher than the charged amount.
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </section>
+          ) : null}
 
           <section className="grid gap-2">
             <div className="flex items-center justify-between gap-3">
@@ -512,15 +819,23 @@ export function NewWashForm({
             <button
               type="button"
               onClick={openPricing}
-              className="flex min-h-14 w-full items-center justify-between gap-3 px-3 text-left"
+              className="flex min-h-14 w-full items-center justify-between gap-3 px-3 py-2 text-left"
             >
-              <span className="text-sm font-medium">
-                {formatRwf(chargedAmount)}
-                {settlementMode === "OWNER_CUT"
-                  ? ` · Owner's cut (${formatAmount(ownerExpectedCut)})`
-                  : ` · ${SETTLEMENT_LABELS[settlementMode]}`}
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">
+                  {formatRwf(chargedAmount)} ·{" "}
+                  {washServiceSummary({
+                    serviceType,
+                    simonize: effectiveSimonize,
+                  })}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  Worker {formatRwf(effectiveWorkerTotal)} · Owner{" "}
+                  {formatRwf(effectiveOwnerCut)} ·{" "}
+                  {SETTLEMENT_LABELS[settlementMode]}
+                </span>
               </span>
-              <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
+              <span className="inline-flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
                 Customize
                 <ChevronRight className="size-4" aria-hidden="true" />
               </span>
@@ -553,6 +868,7 @@ export function NewWashForm({
           className="min-h-12 w-full text-base"
           disabled={
             pending ||
+            workerShareInvalid ||
             selectedWorkerIds.length === 0 ||
             !categoryId ||
             !plateReady
@@ -569,45 +885,50 @@ export function NewWashForm({
 
       <BottomSheet
         open={sheet === "sizes"}
-        title="Vehicle size"
+        title="Vehicle"
         actionLabel="Done"
-        onClose={() => setSheet(null)}
+        onClose={() => {
+          setSheet(null)
+          setCategoryQuery("")
+        }}
       >
         <div className="grid gap-4">
+          {categories.length > 6 ? (
+            <Input
+              value={categoryQuery}
+              onChange={(event) => setCategoryQuery(event.target.value)}
+              placeholder={`Search ${categories.length} vehicles...`}
+              autoComplete="off"
+              enterKeyHint="search"
+            />
+          ) : null}
           <SizeGroup
             label="Popular"
-            items={categories.filter((item) => item.uses > 0).slice(0, 3)}
+            items={popularTopCategories}
             categoryId={categoryId}
-            settlementMode={settlementMode}
+            serviceType={serviceType}
             onSelect={(item) => {
               applyCategory(item)
               setSheet(null)
+              setCategoryQuery("")
             }}
           />
           <SizeGroup
-            label={
-              categories.some((item) => item.uses > 0)
-                ? "More sizes"
-                : "All sizes"
-            }
-            items={
-              categories.some((item) => item.uses > 0)
-                ? categories.filter(
-                    (item) =>
-                      !categories
-                        .filter((entry) => entry.uses > 0)
-                        .slice(0, 3)
-                        .some((popular) => popular.id === item.id)
-                  )
-                : categories
-            }
+            label={hasPopularSheetCategories ? "More vehicles" : "All vehicles"}
+            items={otherSheetCategories}
             categoryId={categoryId}
-            settlementMode={settlementMode}
+            serviceType={serviceType}
             onSelect={(item) => {
               applyCategory(item)
               setSheet(null)
+              setCategoryQuery("")
             }}
           />
+          {visibleSheetCategories.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No vehicles match that name.
+            </p>
+          ) : null}
         </div>
       </BottomSheet>
 
@@ -679,6 +1000,7 @@ export function NewWashForm({
           <Button
             type="button"
             className="min-h-12 w-full text-base"
+            disabled={draftSplitInvalid}
             onClick={applyPricing}
           >
             Apply
@@ -713,18 +1035,24 @@ export function NewWashForm({
                 onChange={(event) => setDraftCharged(event.target.value)}
               />
             </div>
-            {draftSettlement === "OWNER_CUT" ? (
-              <div className="grid gap-2">
-                <Label htmlFor="ownerCut">Owner expected cut</Label>
-                <Input
-                  id="ownerCut"
-                  inputMode="numeric"
-                  value={draftCut}
-                  onChange={(event) => setDraftCut(event.target.value)}
-                />
-              </div>
-            ) : null}
+            <div className="grid gap-2">
+              <Label htmlFor="workerShare">Worker share (RWF)</Label>
+              <Input
+                id="workerShare"
+                inputMode="numeric"
+                value={draftWorkerShare}
+                onChange={(event) => setDraftWorkerShare(event.target.value)}
+              />
+            </div>
           </div>
+          <p className="text-sm text-muted-foreground">
+            Owner&apos;s cut: {formatRwf(draftOwnerCut)}
+          </p>
+          {draftSplitInvalid ? (
+            <p className="text-sm" role="alert">
+              Worker share cannot be higher than the charged amount.
+            </p>
+          ) : null}
           <button
             type="button"
             onClick={resetPricingDraft}
@@ -776,14 +1104,14 @@ function SizeGroup({
   label,
   items,
   categoryId,
-  settlementMode,
+  serviceType,
   onSelect,
 }: {
   label: string
-  items: Category[]
+  items: NormalizedCategory[]
   categoryId: string
-  settlementMode: SettlementMode
-  onSelect: (category: Category) => void
+  serviceType: WashServiceType
+  onSelect: (category: NormalizedCategory) => void
 }) {
   if (items.length === 0) return null
 
@@ -795,6 +1123,8 @@ function SizeGroup({
       <div className="overflow-hidden bg-card dark:bg-secondary">
         {items.map((item, index) => {
           const selected = item.id === categoryId
+          const activePrice =
+            serviceType === "CLEANING" ? item.cleaningPrice : item.basePrice
           return (
             <button
               key={item.id}
@@ -808,10 +1138,8 @@ function SizeGroup({
               <span>
                 <span className="block font-medium">{item.name}</span>
                 <span className="text-sm text-muted-foreground">
-                  {formatRwf(item.basePrice)}
-                  {settlementMode === "OWNER_CUT"
-                    ? ` · Cut ${new Intl.NumberFormat("en-RW").format(item.ownerCutAmount)}`
-                    : ""}
+                  {formatRwf(activePrice)}
+                  {!item.allowsSimonize ? " · No Simonize" : ""}
                 </span>
               </span>
               <span

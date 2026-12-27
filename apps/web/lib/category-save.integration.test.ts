@@ -26,7 +26,10 @@ vi.mock("@/lib/session", () => ({
 import { saveCategory } from "@/actions/settings"
 import { db } from "@/db"
 import { carWashes, vehicleCategories } from "@/db/schema"
-import { CATEGORY_SPLIT_MESSAGE } from "@/lib/category-pricing"
+import {
+  CATEGORY_SPLIT_MESSAGE,
+  CLEANING_SPLIT_MESSAGE,
+} from "@/lib/category-pricing"
 
 async function cleanup() {
   await db
@@ -55,17 +58,40 @@ describe("saveCategory split validation", () => {
       basePrice: 3000,
       ownerCutAmount: 1000,
       workerDefaultShare: 1500,
+      cleaningPrice: 2000,
+      cleaningOwnerCut: 1000,
+      cleaningWorkerShare: 1000,
+      allowsSimonize: true,
     })
 
     expect(result).toEqual({ ok: false, error: CATEGORY_SPLIT_MESSAGE })
   })
 
-  it("saves a category when owner cut plus worker share equals base price", async () => {
+  it("rejects a cleaning split that does not add up to the cleaning price", async () => {
+    const result = await saveCategory({
+      name: "Bad Cleaning Split",
+      basePrice: 4000,
+      ownerCutAmount: 2000,
+      workerDefaultShare: 2000,
+      cleaningPrice: 3000,
+      cleaningOwnerCut: 1000,
+      cleaningWorkerShare: 1500,
+      allowsSimonize: true,
+    })
+
+    expect(result).toEqual({ ok: false, error: CLEANING_SPLIT_MESSAGE })
+  })
+
+  it("saves a category when wash and cleaning splits are valid", async () => {
     const result = await saveCategory({
       name: "Good Split",
-      basePrice: 3000,
-      ownerCutAmount: 1500,
-      workerDefaultShare: 1500,
+      basePrice: 4000,
+      ownerCutAmount: 2000,
+      workerDefaultShare: 2000,
+      cleaningPrice: 3000,
+      cleaningOwnerCut: 1500,
+      cleaningWorkerShare: 1500,
+      allowsSimonize: false,
     })
 
     expect(result.ok).toBe(true)
@@ -76,6 +102,8 @@ describe("saveCategory split validation", () => {
       .where(eq(vehicleCategories.carWashId, carWashId))
 
     expect(saved?.name).toBe("Good Split")
-    expect(saved?.basePrice).toBe(3000)
+    expect(saved?.basePrice).toBe(4000)
+    expect(saved?.cleaningPrice).toBe(3000)
+    expect(saved?.allowsSimonize).toBe(false)
   })
 })

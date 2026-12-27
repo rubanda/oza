@@ -21,6 +21,17 @@ export const DEFAULT_ENABLED_PAYMENT_METHODS = [
   "AIRTEL_MONEY",
 ] as const
 export const WASH_STATUSES = ["IN_PROGRESS", "DONE", "VOIDED"] as const
+export const WASH_SERVICE_TYPES = ["CLEANING", "WASH"] as const
+export type WashServiceType = (typeof WASH_SERVICE_TYPES)[number]
+export const WASH_SERVICE_LABELS = {
+  CLEANING: "Cleaning",
+  WASH: "Wash",
+} as const
+export const DEFAULT_SIMONIZE_PRICING = {
+  simonizePrice: 1000,
+  simonizeOwnerCut: 500,
+  simonizeWorkerShare: 500,
+} as const
 export const EXPENSE_TYPES = [
   "SOAP",
   "WATER",
@@ -128,20 +139,32 @@ export const DEFAULT_EQUIPMENT = [
 export const DEFAULT_CATEGORIES = [
   {
     name: "Small Car",
-    basePrice: 3000,
-    ownerCutAmount: 1500,
-    workerDefaultShare: 1500,
+    basePrice: 4000,
+    ownerCutAmount: 2000,
+    workerDefaultShare: 2000,
+    cleaningPrice: 3000,
+    cleaningOwnerCut: 1500,
+    cleaningWorkerShare: 1500,
+    allowsSimonize: true,
   },
   {
     name: "SUV",
     basePrice: 5000,
     ownerCutAmount: 2500,
     workerDefaultShare: 2500,
+    cleaningPrice: 4000,
+    cleaningOwnerCut: 2000,
+    cleaningWorkerShare: 2000,
+    allowsSimonize: true,
   },
   {
     name: "Big Truck",
     basePrice: 8000,
     ownerCutAmount: 4000,
     workerDefaultShare: 4000,
+    cleaningPrice: 6000,
+    cleaningOwnerCut: 3000,
+    cleaningWorkerShare: 3000,
+    allowsSimonize: false,
   },
 ] as const

@@ -57,7 +57,9 @@ describe("QueueBoard void confirmation", () => {
     expect(
       screen.getByRole("alertdialog", { name: "Void this wash?" })
     ).toBeTruthy()
-    expect(screen.getByText(/RAB 123 A · Small Car · 3,000 RWF/)).toBeTruthy()
+    expect(
+      screen.getByText(/RAB 123 A · Small Car · Wash · 3,000 RWF/)
+    ).toBeTruthy()
     expect(screen.getByText("This wash is already marked done.")).toBeTruthy()
     expect(
       screen.getByText("This wash is already marked as paid.")
@@ -123,5 +125,34 @@ describe("QueueBoard polish", () => {
     expect(screen.getAllByText("Owner's cut").length).toBeGreaterThan(0)
     expect(screen.getByText(/Remitted ·/)).toBeTruthy()
     expect(screen.queryByText("Owner cut remitted")).toBeNull()
+  })
+
+  it("shows service and Simonize summary on row, detail sheet, and void confirm", async () => {
+    const user = userEvent.setup()
+    render(
+      <QueueBoard
+        jobs={[
+          {
+            ...paidRemittedJob,
+            serviceType: "CLEANING",
+            simonize: true,
+            simonizePrice: 1000,
+            chargedAmount: 4000,
+          },
+        ]}
+        isOwner
+      />
+    )
+
+    await user.click(screen.getByRole("tab", { name: "Done (1)" }))
+    expect(screen.getByText(/Small Car · Cleaning \+ Simonize/)).toBeTruthy()
+
+    await user.click(screen.getByRole("button", { name: /RAB 123 A/i }))
+    await user.click(screen.getByRole("button", { name: "Void wash" }))
+    expect(
+      screen.getByText(
+        /RAB 123 A · Small Car · Cleaning \+ Simonize · 4,000 RWF/
+      )
+    ).toBeTruthy()
   })
 })

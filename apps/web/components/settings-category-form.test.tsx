@@ -22,14 +22,21 @@ vi.mock("@/actions/settings", () => ({
 }))
 
 import { SettingsCategoryForm } from "./settings-category-form"
-import { CATEGORY_SPLIT_MESSAGE } from "@/lib/category-pricing"
+import {
+  CATEGORY_SPLIT_MESSAGE,
+  CLEANING_SPLIT_MESSAGE,
+} from "@/lib/category-pricing"
 
 const category = {
   id: "cat-1",
   name: "Small Car",
-  basePrice: 3000,
-  ownerCutAmount: 1500,
-  workerDefaultShare: 1500,
+  basePrice: 4000,
+  ownerCutAmount: 2000,
+  workerDefaultShare: 2000,
+  cleaningPrice: 3000,
+  cleaningOwnerCut: 1500,
+  cleaningWorkerShare: 1500,
+  allowsSimonize: true,
 }
 
 afterEach(() => {
@@ -38,24 +45,44 @@ afterEach(() => {
 })
 
 describe("SettingsCategoryForm", () => {
-  it("labels price fields in RWF", () => {
+  it("labels wash, cleaning, and simonize fields", () => {
     render(<SettingsCategoryForm category={category} isOwner />)
 
-    expect(screen.getByLabelText("Base price (RWF)")).toBeTruthy()
-    expect(screen.getByLabelText("Owner cut (RWF)")).toBeTruthy()
-    expect(screen.getByLabelText("Worker share (RWF)")).toBeTruthy()
-    expect(screen.getAllByText("RWF").length).toBeGreaterThanOrEqual(3)
+    expect(screen.getByLabelText("Wash price (RWF)")).toBeTruthy()
+    expect(screen.getByLabelText("Wash owner cut (RWF)")).toBeTruthy()
+    expect(screen.getByLabelText("Wash worker share (RWF)")).toBeTruthy()
+    expect(screen.getByLabelText("Cleaning price (RWF)")).toBeTruthy()
+    expect(screen.getByLabelText("Cleaning owner cut (RWF)")).toBeTruthy()
+    expect(screen.getByLabelText("Cleaning worker share (RWF)")).toBeTruthy()
+    expect(screen.getByLabelText(/Allow Simonize/)).toBeTruthy()
+    expect(screen.getAllByText("RWF").length).toBeGreaterThanOrEqual(6)
   })
 
-  it("blocks submit when owner cut plus worker share does not equal base price", async () => {
+  it("blocks submit when wash split does not equal wash price", async () => {
     const user = userEvent.setup()
     render(<SettingsCategoryForm category={category} isOwner />)
 
-    const ownerCut = screen.getByLabelText("Owner cut (RWF)")
+    const ownerCut = screen.getByLabelText("Wash owner cut (RWF)")
     await user.clear(ownerCut)
     await user.type(ownerCut, "1000")
 
     expect(screen.getByRole("alert").textContent).toBe(CATEGORY_SPLIT_MESSAGE)
+    expect(
+      (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
+    expect(saveCategory).not.toHaveBeenCalled()
+  })
+
+  it("blocks submit when cleaning split does not equal cleaning price", async () => {
+    const user = userEvent.setup()
+    render(<SettingsCategoryForm category={category} isOwner />)
+
+    const cleaningOwnerCut = screen.getByLabelText("Cleaning owner cut (RWF)")
+    await user.clear(cleaningOwnerCut)
+    await user.type(cleaningOwnerCut, "1000")
+
+    expect(screen.getByRole("alert").textContent).toBe(CLEANING_SPLIT_MESSAGE)
     expect(
       (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement)
         .disabled

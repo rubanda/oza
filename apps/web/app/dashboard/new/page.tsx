@@ -1,4 +1,5 @@
 import { NewWashForm } from "@/components/new-wash-form"
+import { DEFAULT_SIMONIZE_PRICING } from "@/lib/constants"
 import { parseEnabledPaymentMethods } from "@/lib/payment-methods"
 import { getNewWashPageData, getOutOfServiceEquipment } from "@/lib/queries"
 import { requireCarWashSession } from "@/lib/session"
@@ -26,6 +27,10 @@ export default async function NewWashPage() {
         basePrice: category.basePrice,
         ownerCutAmount: category.ownerCutAmount,
         workerDefaultShare: category.workerDefaultShare,
+        cleaningPrice: category.cleaningPrice,
+        cleaningOwnerCut: category.cleaningOwnerCut,
+        cleaningWorkerShare: category.cleaningWorkerShare,
+        allowsSimonize: category.allowsSimonize,
         uses: category.uses,
       }))}
       workers={data.workers.map((worker) => ({
@@ -38,6 +43,16 @@ export default async function NewWashPage() {
       recentVehicles={data.recentVehicles}
       suggestedWorkerIds={data.suggestedWorkerIds}
       defaultSettlementMode={data.carWash.defaultSettlementMode}
+      simonizePricing={{
+        simonizePrice:
+          data.carWash.simonizePrice ?? DEFAULT_SIMONIZE_PRICING.simonizePrice,
+        simonizeOwnerCut:
+          data.carWash.simonizeOwnerCut ??
+          DEFAULT_SIMONIZE_PRICING.simonizeOwnerCut,
+        simonizeWorkerShare:
+          data.carWash.simonizeWorkerShare ??
+          DEFAULT_SIMONIZE_PRICING.simonizeWorkerShare,
+      }}
       outOfService={outOfService}
       enabledPaymentMethods={parseEnabledPaymentMethods(
         data.carWash.enabledPaymentMethods

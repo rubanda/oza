@@ -10,7 +10,8 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Input, Label } from "@/components/ui/field"
 import {
   categoryPricingError,
-  parseCategoryPricing,
+  cleaningPricingError,
+  parseFullCategoryPricing,
 } from "@/lib/category-pricing"
 import { formatRwf } from "@/lib/money"
 
@@ -20,6 +21,10 @@ type Category = {
   basePrice: number
   ownerCutAmount: number
   workerDefaultShare: number
+  cleaningPrice: number
+  cleaningOwnerCut: number
+  cleaningWorkerShare: number
+  allowsSimonize: boolean
 }
 
 function MoneyField({
@@ -78,11 +83,23 @@ export function SettingsCategoryForm({
   const [workerDefaultShare, setWorkerDefaultShare] = useState(
     category ? String(category.workerDefaultShare) : ""
   )
+  const [cleaningPrice, setCleaningPrice] = useState(
+    category ? String(category.cleaningPrice) : ""
+  )
+  const [cleaningOwnerCut, setCleaningOwnerCut] = useState(
+    category ? String(category.cleaningOwnerCut) : ""
+  )
+  const [cleaningWorkerShare, setCleaningWorkerShare] = useState(
+    category ? String(category.cleaningWorkerShare) : ""
+  )
+  const [allowsSimonize, setAllowsSimonize] = useState(
+    category ? category.allowsSimonize : true
+  )
   const [pending, setPending] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const isNew = !category
 
-  const pricingError = useMemo(() => {
+  const washPricingError = useMemo(() => {
     if (!basePrice && !ownerCutAmount && !workerDefaultShare) return null
     return categoryPricingError({
       basePrice,
@@ -91,23 +108,38 @@ export function SettingsCategoryForm({
     })
   }, [basePrice, ownerCutAmount, workerDefaultShare])
 
-  const parsedPricing = parseCategoryPricing({
+  const cleanPricingError = useMemo(() => {
+    if (!cleaningPrice && !cleaningOwnerCut && !cleaningWorkerShare) return null
+    return cleaningPricingError({
+      cleaningPrice,
+      cleaningOwnerCut,
+      cleaningWorkerShare,
+    })
+  }, [cleaningPrice, cleaningOwnerCut, cleaningWorkerShare])
+
+  const parsedPricing = parseFullCategoryPricing({
     basePrice,
     ownerCutAmount,
     workerDefaultShare,
+    cleaningPrice,
+    cleaningOwnerCut,
+    cleaningWorkerShare,
   })
 
   return (
     <>
       <form
-        className="grid gap-3"
+        className="grid gap-6"
         onSubmit={async (event) => {
           event.preventDefault()
           if (!isOwner) return
-          const pricing = parseCategoryPricing({
+          const pricing = parseFullCategoryPricing({
             basePrice,
             ownerCutAmount,
             workerDefaultShare,
+            cleaningPrice,
+            cleaningOwnerCut,
+            cleaningWorkerShare,
           })
           if (!pricing.ok) {
             setMessage(pricing.error)
@@ -118,6 +150,7 @@ export function SettingsCategoryForm({
             id: category?.id,
             name,
             ...pricing.data,
+            allowsSimonize,
           })
           setPending(false)
           if (!result.ok) {
@@ -142,46 +175,121 @@ export function SettingsCategoryForm({
             onChange={(event) => setName(event.target.value)}
           />
         </div>
-        <MoneyField
-          id="basePrice"
-          label="Base price"
-          value={basePrice}
-          disabled={!isOwner}
-          onChange={setBasePrice}
-        />
-        <MoneyField
-          id="ownerCutAmount"
-          label="Owner cut"
-          value={ownerCutAmount}
-          disabled={!isOwner}
-          onChange={setOwnerCutAmount}
-        />
-        <MoneyField
-          id="workerDefaultShare"
-          label="Worker share"
-          value={workerDefaultShare}
-          disabled={!isOwner}
-          onChange={setWorkerDefaultShare}
-        />
-        {parsedPricing.ok ? (
-          <p className="text-sm text-muted-foreground">
-            {formatRwf(parsedPricing.data.ownerCutAmount)} owner cut +{" "}
-            {formatRwf(parsedPricing.data.workerDefaultShare)} worker share ={" "}
-            {formatRwf(parsedPricing.data.basePrice)}
-          </p>
-        ) : null}
-        {pricingError ? (
-          <p className="text-sm" role="alert">
-            {pricingError}
-          </p>
-        ) : null}
+
+        <section className="grid gap-3">
+          <h2 className="text-xs font-medium tracking-[0.08em] text-muted-foreground uppercase">
+            Wash pricing
+          </h2>
+          <MoneyField
+            id="basePrice"
+            label="Wash price"
+            value={basePrice}
+            disabled={!isOwner}
+            onChange={setBasePrice}
+          />
+          <MoneyField
+            id="ownerCutAmount"
+            label="Wash owner cut"
+            value={ownerCutAmount}
+            disabled={!isOwner}
+            onChange={setOwnerCutAmount}
+          />
+          <MoneyField
+            id="workerDefaultShare"
+            label="Wash worker share"
+            value={workerDefaultShare}
+            disabled={!isOwner}
+            onChange={setWorkerDefaultShare}
+          />
+          {!washPricingError && basePrice && ownerCutAmount && workerDefaultShare ? (
+            <p className="text-sm text-muted-foreground">
+              {formatRwf(Number(ownerCutAmount))} owner cut +{" "}
+              {formatRwf(Number(workerDefaultShare))} worker share ={" "}
+              {formatRwf(Number(basePrice))}
+            </p>
+          ) : null}
+          {washPricingError ? (
+            <p className="text-sm" role="alert">
+              {washPricingError}
+            </p>
+          ) : null}
+        </section>
+
+        <section className="grid gap-3">
+          <h2 className="text-xs font-medium tracking-[0.08em] text-muted-foreground uppercase">
+            Cleaning pricing
+          </h2>
+          <MoneyField
+            id="cleaningPrice"
+            label="Cleaning price"
+            value={cleaningPrice}
+            disabled={!isOwner}
+            onChange={setCleaningPrice}
+          />
+          <MoneyField
+            id="cleaningOwnerCut"
+            label="Cleaning owner cut"
+            value={cleaningOwnerCut}
+            disabled={!isOwner}
+            onChange={setCleaningOwnerCut}
+          />
+          <MoneyField
+            id="cleaningWorkerShare"
+            label="Cleaning worker share"
+            value={cleaningWorkerShare}
+            disabled={!isOwner}
+            onChange={setCleaningWorkerShare}
+          />
+          {!cleanPricingError &&
+          cleaningPrice &&
+          cleaningOwnerCut &&
+          cleaningWorkerShare ? (
+            <p className="text-sm text-muted-foreground">
+              {formatRwf(Number(cleaningOwnerCut))} owner cut +{" "}
+              {formatRwf(Number(cleaningWorkerShare))} worker share ={" "}
+              {formatRwf(Number(cleaningPrice))}
+            </p>
+          ) : null}
+          {cleanPricingError ? (
+            <p className="text-sm" role="alert">
+              {cleanPricingError}
+            </p>
+          ) : null}
+        </section>
+
+        <section className="grid gap-2">
+          <h2 className="text-xs font-medium tracking-[0.08em] text-muted-foreground uppercase">
+            Add-ons
+          </h2>
+          <label className="flex min-h-14 items-center justify-between gap-3 bg-card px-3 py-2 text-sm dark:bg-secondary">
+            <span>
+              <span className="block font-medium">Allow Simonize</span>
+              <span className="block text-xs text-muted-foreground">
+                Turn off for trucks and large vehicles.
+              </span>
+            </span>
+            <input
+              id="allowsSimonize"
+              type="checkbox"
+              checked={allowsSimonize}
+              disabled={!isOwner}
+              onChange={(event) => setAllowsSimonize(event.target.checked)}
+            />
+          </label>
+        </section>
+
         {message ? <p className="text-sm">{message}</p> : null}
         {isOwner ? (
           <div className="flex gap-2">
             <Button
               type="submit"
               className="min-h-12 flex-1"
-              disabled={pending || Boolean(pricingError) || !parsedPricing.ok}
+              disabled={
+                pending ||
+                Boolean(washPricingError) ||
+                Boolean(cleanPricingError) ||
+                !parsedPricing.ok
+              }
             >
               {pending ? "Saving..." : isNew ? "Add category" : "Save"}
             </Button>

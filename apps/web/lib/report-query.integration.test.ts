@@ -248,5 +248,6 @@ describe("getDailyReport", () => {
     )
     expect(reportTotalsReconcile(period.totals)).toBe(true)
     expect(reportTotalsReconcile(dayTwo.totals)).toBe(true)
+    expect(period.services.wash.cars).toBe(4)
   })
 })

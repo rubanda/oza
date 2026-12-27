@@ -14,6 +14,15 @@ export type ReportJobInput = {
   paymentStatus: ReportPaymentStatus | string
   remittedAt?: Date | string | null
   categoryName: string
+  serviceType?: string
+  simonize?: boolean
+  simonizePrice?: number
+}
+
+export type ReportServiceSummary = {
+  wash: { cars: number; charged: number }
+  cleaning: { cars: number; charged: number }
+  simonize: { cars: number; revenue: number }
 }
 
 export type ReportAssignmentInput = {
@@ -106,6 +115,7 @@ export function computeReportTotals(
 ): {
   totals: ReportTotals
   categories: ReportCategoryTotal[]
+  services: ReportServiceSummary
 } {
   const activeJobs = jobs.filter((job) => job.status !== "VOIDED")
   const activeIds = new Set(activeJobs.map((job) => job.id))
@@ -131,6 +141,11 @@ export function computeReportTotals(
   let ownerCollected = 0
   let gross = 0
   const categoryMap = new Map<string, ReportCategoryTotal>()
+  const services: ReportServiceSummary = {
+    wash: { cars: 0, charged: 0 },
+    cleaning: { cars: 0, charged: 0 },
+    simonize: { cars: 0, revenue: 0 },
+  }
 
   for (const job of activeJobs) {
     const shares = sharesByJobId.get(job.id) ?? 0
@@ -165,6 +180,19 @@ export function computeReportTotals(
     current.cars += 1
     current.charged += job.chargedAmount
     categoryMap.set(job.categoryName, current)
+
+    if (job.serviceType === "CLEANING") {
+      services.cleaning.cars += 1
+      services.cleaning.charged += job.chargedAmount
+    } else {
+      services.wash.cars += 1
+      services.wash.charged += job.chargedAmount
+    }
+
+    if (job.simonize) {
+      services.simonize.cars += 1
+      services.simonize.revenue += job.simonizePrice ?? 0
+    }
   }
 
   const expenseTotal = expenses.reduce(
@@ -189,6 +217,7 @@ export function computeReportTotals(
       netOwnerProfit: ownerCollected - expenseTotal,
     },
     categories: [...categoryMap.values()].sort((a, b) => b.cars - a.cars),
+    services,
   }
 }
 

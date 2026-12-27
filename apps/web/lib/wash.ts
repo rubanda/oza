@@ -51,6 +51,14 @@ export function fullWorkerNames(workers: { workerName: string }[]) {
   return workers.map((worker) => worker.workerName).join(", ") || "No worker"
 }
 
+export function washServiceSummary(job: {
+  serviceType?: string | null
+  simonize?: boolean | null
+}) {
+  const base = job.serviceType === "CLEANING" ? "Cleaning" : "Wash"
+  return job.simonize ? `${base} + Simonize` : base
+}
+
 export function washStartedAtMs(startedAt: Date | string) {
   return typeof startedAt === "string"
     ? new Date(startedAt).getTime()

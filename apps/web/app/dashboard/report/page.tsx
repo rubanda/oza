@@ -54,6 +54,7 @@ async function ReportPageContent({
           })),
         totals: report.totals,
         categories: report.categories,
+        services: report.services,
         expenses: report.expenses.map((expense) => ({
           id: expense.id,
           type: expense.type,

@@ -6,7 +6,10 @@ import { z } from "zod"
 import { db } from "@/db"
 import { carWashes, vehicleCategories, workers } from "@/db/schema"
 import { fail, ok } from "@/lib/action-result"
-import { categoryPricingError } from "@/lib/category-pricing"
+import {
+  parseFullCategoryPricing,
+  parseSimonizePricing,
+} from "@/lib/category-pricing"
 import {
   COMMISSION_TYPES,
   CONFIGURABLE_PAYMENT_METHODS,
@@ -30,6 +33,16 @@ const categorySchema = z.object({
   basePrice: z.number().int().min(0),
   ownerCutAmount: z.number().int().min(0),
   workerDefaultShare: z.number().int().min(0),
+  cleaningPrice: z.number().int().min(0),
+  cleaningOwnerCut: z.number().int().min(0),
+  cleaningWorkerShare: z.number().int().min(0),
+  allowsSimonize: z.boolean().default(true),
+})
+
+const simonizePricingSchema = z.object({
+  simonizePrice: z.number().int().min(0),
+  simonizeOwnerCut: z.number().int().min(0),
+  simonizeWorkerShare: z.number().int().min(0),
 })
 
 const workerSchema = z.object({
@@ -71,17 +84,16 @@ export async function saveCategory(input: unknown) {
     return fail("Check the category amounts and try again.")
   }
 
-  const pricingError = categoryPricingError(parsed.data)
-  if (pricingError) return fail(pricingError)
+  const pricing = parseFullCategoryPricing(parsed.data)
+  if (!pricing.ok) return fail(pricing.error)
 
   if (parsed.data.id) {
     const updated = await db
       .update(vehicleCategories)
       .set({
         name: parsed.data.name,
-        basePrice: parsed.data.basePrice,
-        ownerCutAmount: parsed.data.ownerCutAmount,
-        workerDefaultShare: parsed.data.workerDefaultShare,
+        ...pricing.data,
+        allowsSimonize: parsed.data.allowsSimonize,
         updatedAt: new Date(),
       })
       .where(
@@ -98,11 +110,32 @@ export async function saveCategory(input: unknown) {
       id: createId(),
       carWashId,
       name: parsed.data.name,
-      basePrice: parsed.data.basePrice,
-      ownerCutAmount: parsed.data.ownerCutAmount,
-      workerDefaultShare: parsed.data.workerDefaultShare,
+      ...pricing.data,
+      allowsSimonize: parsed.data.allowsSimonize,
     })
   }
+
+  refreshSettings()
+  return ok(undefined)
+}
+
+export async function updateSimonizePricing(input: unknown) {
+  const { carWashId } = await requireOwnerSession()
+  const parsed = simonizePricingSchema.safeParse(input)
+  if (!parsed.success) {
+    return fail("Check the Simonize amounts and try again.")
+  }
+
+  const pricing = parseSimonizePricing(parsed.data)
+  if (!pricing.ok) return fail(pricing.error)
+
+  await db
+    .update(carWashes)
+    .set({
+      ...pricing.data,
+      updatedAt: new Date(),
+    })
+    .where(eq(carWashes.id, carWashId))
 
   refreshSettings()
   return ok(undefined)
