@@ -1,6 +1,7 @@
-import { PageHeader } from "@/components/site-format"
-import { SettingsGroup, SettingsLinkRow } from "@/components/settings-ui"
 import { getSettingsData } from "@/actions/settings"
+import { getTeamData } from "@/actions/team"
+import { SettingsLinkRow, SettingsSection } from "@/components/settings-ui"
+import { PageHeader } from "@/components/site-format"
 import {
   parseEnabledPaymentMethods,
   paymentMethodLabel,
@@ -9,13 +10,14 @@ import { requireCarWashSession } from "@/lib/session"
 
 export default async function SettingsPage() {
   const { isOwner } = await requireCarWashSession()
-  const data = await getSettingsData()
+  const [data, team] = await Promise.all([getSettingsData(), getTeamData()])
 
   if (!data.carWash) {
     return <p>Car wash not found.</p>
   }
 
   const activeWorkers = data.workers.filter((worker) => worker.isActive).length
+  const activeTeam = team.members.filter((member) => member.isActive).length
   const enabledPaymentMethods = parseEnabledPaymentMethods(
     data.carWash.enabledPaymentMethods
   )
@@ -23,16 +25,16 @@ export default async function SettingsPage() {
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <PageHeader
-        label="Car wash"
+        label="Settings"
         title="Settings"
         description={
           isOwner
-            ? "Update the car wash, wash services, payments, and workers."
-            : "Only the owner can edit these settings."
+            ? "Update your profile and this car wash company."
+            : "Update your profile. Only the owner can edit company settings."
         }
       />
 
-      <SettingsGroup>
+      <SettingsSection title="Profile settings">
         <SettingsLinkRow
           href="/dashboard/profile"
           title="Profile"
@@ -43,14 +45,14 @@ export default async function SettingsPage() {
           title="Appearance"
           detail="Theme"
         />
+      </SettingsSection>
+
+      <SettingsSection title="Company settings">
         <SettingsLinkRow
           href="/dashboard/settings/car-wash"
           title="Car wash"
           detail={data.carWash.name}
         />
-      </SettingsGroup>
-
-      <SettingsGroup>
         <SettingsLinkRow
           href="/dashboard/settings/categories"
           title="Wash services"
@@ -68,7 +70,12 @@ export default async function SettingsPage() {
           title="Workers"
           detail={`${activeWorkers}`}
         />
-      </SettingsGroup>
+        <SettingsLinkRow
+          href="/dashboard/settings/team"
+          title="Team"
+          detail={`${activeTeam}`}
+        />
+      </SettingsSection>
     </div>
   )
 }

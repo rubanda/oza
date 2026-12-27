@@ -86,7 +86,7 @@ export function Select({
   return (
     <select
       className={cn(
-        "min-h-12 w-full rounded-none border px-3 text-base text-foreground outline-none transition focus-visible:border-foreground focus-visible:ring-3 focus-visible:ring-foreground/15",
+        "min-h-12 w-full rounded-none border px-3 text-base text-foreground outline-none transition focus-visible:border-foreground focus-visible:ring-3 focus-visible:ring-foreground/15 disabled:opacity-50",
         fieldSurface,
         className
       )}

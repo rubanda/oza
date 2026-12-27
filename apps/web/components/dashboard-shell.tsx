@@ -76,6 +76,7 @@ function pageTitle(pathname: string) {
   if (pathname.startsWith("/dashboard/report")) return "Report"
   if (pathname.startsWith("/dashboard/equipment")) return "Equipment"
   if (pathname.startsWith("/dashboard/settings/payments")) return "Payment methods"
+  if (pathname.startsWith("/dashboard/settings/team")) return "Team"
   if (pathname.startsWith("/dashboard/settings")) return "Settings"
   if (pathname.startsWith("/dashboard/profile")) return "Profile"
   return "Dashboard"

@@ -58,6 +58,12 @@ export const auth = betterAuth({
         required: false,
         input: false,
       },
+      isActive: {
+        type: "boolean",
+        required: false,
+        defaultValue: true,
+        input: false,
+      },
     },
   },
   plugins: [nextCookies()],

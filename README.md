@@ -49,6 +49,8 @@ Password reset emails are sent through Resend when `RESEND_API_KEY` is set. In l
 
 The seed creates **Oza Pilot Kigali**, three workers, Small Car / SUV / Big Truck categories, and a standard equipment kit. Existing car washes can add that kit from the Equipment page.
 
+Settings are split into **Profile settings** (the signed-in user) and **Company settings** (the car wash). The owner can add team members from Company settings → Team. Team members sign in as managers and can work in that car wash. Wash workers stay on the Workers list and do not get a login.
+
 ## Scripts
 
 - `pnpm dev` — start the web app

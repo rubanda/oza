@@ -119,7 +119,7 @@ export function AuthForm({
       <p className="mt-4 text-sm leading-6 text-muted-foreground">
         {mode === "login"
           ? "Log washes, track the queue, and close the day."
-          : "Start with an owner account. You can add workers next."}
+          : "Start with an owner account. You can add a team and workers next."}
       </p>
 
       {mode === "login" && showPilotLogin ? (

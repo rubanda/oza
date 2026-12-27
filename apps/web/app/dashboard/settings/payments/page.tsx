@@ -17,7 +17,7 @@ export default async function SettingsPaymentsPage() {
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <SettingsBack href="/dashboard/settings" label="Settings" />
       <PageHeader
-        label="Settings"
+        label="Company"
         title="Payment methods"
         description="Choose which payment methods operators can record."
       />
