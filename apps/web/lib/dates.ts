@@ -1,6 +1,34 @@
 const KIGALI = "Africa/Kigali"
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
+const kigaliIsoDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: KIGALI,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+})
+
+const kigaliDateFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: KIGALI,
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+})
+
+const kigaliWeekdayDateFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: KIGALI,
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+})
+
+const kigaliTimeFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: KIGALI,
+  hour: "2-digit",
+  minute: "2-digit",
+})
+
 export const REPORT_RANGES = ["today", "1w", "1m", "3m", "custom"] as const
 export type ReportRange = (typeof REPORT_RANGES)[number]
 
@@ -31,12 +59,7 @@ export type ReportRangeParams = {
 }
 
 export function kigaliToday() {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: KIGALI,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date())
+  return kigaliIsoDateFormatter.format(new Date())
 }
 
 export function kigaliDayRange(date = kigaliToday()) {
@@ -149,22 +172,11 @@ export function resolveReportRange(params: ReportRangeParams) {
 
 export function formatKigaliDate(date: Date | string) {
   const value = typeof date === "string" ? new Date(date) : date
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: KIGALI,
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(value)
+  return kigaliDateFormatter.format(value)
 }
 
 export function formatKigaliWeekdayDate(date: string) {
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: KIGALI,
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(`${date}T12:00:00+02:00`))
+  return kigaliWeekdayDateFormatter.format(new Date(`${date}T12:00:00+02:00`))
 }
 
 export function formatKigaliPeriod(from: string, to: string) {
@@ -175,11 +187,7 @@ export function formatKigaliPeriod(from: string, to: string) {
 
 export function formatKigaliTime(date: Date | string) {
   const value = typeof date === "string" ? new Date(date) : date
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: KIGALI,
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(value)
+  return kigaliTimeFormatter.format(value)
 }
 
 export function elapsedLabel(startedAt: Date | string, now = Date.now()) {

@@ -28,7 +28,7 @@ afterEach(() => {
 })
 
 describe("NewWashForm", () => {
-  it("refreshes dashboard state after starting a wash", async () => {
+  it("does not trigger a duplicate client refresh after starting a wash", async () => {
     const user = userEvent.setup()
     createWashJob.mockResolvedValue({
       ok: true,
@@ -67,7 +67,7 @@ describe("NewWashForm", () => {
     await user.click(screen.getByRole("button", { name: /Start Wash/ }))
 
     expect(createWashJob).toHaveBeenCalled()
-    expect(refresh).toHaveBeenCalled()
+    expect(refresh).not.toHaveBeenCalled()
     expect(screen.getByText("QA4TEST is in the queue.")).toBeTruthy()
   })
 })

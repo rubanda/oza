@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, useTransition } from "react"
+import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 
 import { Button } from "@workspace/ui/components/button"
@@ -67,7 +67,6 @@ export function SettingsCategoryForm({
   isOwner: boolean
 }) {
   const router = useRouter()
-  const [, startTransition] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
   const [name, setName] = useState(category?.name ?? "")
   const [basePrice, setBasePrice] = useState(
@@ -127,15 +126,9 @@ export function SettingsCategoryForm({
           }
           if (isNew) {
             router.push("/dashboard/settings/categories")
-            startTransition(() => {
-              router.refresh()
-            })
             return
           }
           setMessage("Category saved.")
-          startTransition(() => {
-            router.refresh()
-          })
         }}
       >
         <div className="grid gap-2">
@@ -227,9 +220,6 @@ export function SettingsCategoryForm({
               return
             }
             router.push("/dashboard/settings/categories")
-            startTransition(() => {
-              router.refresh()
-            })
           }}
         >
           <p className="text-sm text-muted-foreground">

@@ -28,7 +28,6 @@ export function OnboardingForm() {
       return
     }
     router.push("/dashboard/settings")
-    router.refresh()
   }
 
   return (

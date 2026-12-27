@@ -1,6 +1,6 @@
 "use server"
 
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, gte, inArray, isNull, lte, ne } from "drizzle-orm"
 import { z } from "zod"
 
 import { db } from "@/db"
@@ -28,107 +28,127 @@ export async function settleWorker(input: unknown) {
   const date = parsed.data.date ?? kigaliToday()
   const { start, end } = kigaliDayRange(date)
 
-  const jobs = await db
-    .select()
+  const dayJobs = await db
+    .select({
+      id: washJobs.id,
+      settlementMode: washJobs.settlementMode,
+      paymentStatus: washJobs.paymentStatus,
+      remittedAt: washJobs.remittedAt,
+    })
     .from(washJobs)
-    .where(and(eq(washJobs.carWashId, carWashId)))
-
-  const dayJobIds = jobs
-    .filter(
-      (job) =>
-        job.startedAt >= start &&
-        job.startedAt <= end &&
-        job.status !== "VOIDED"
-    )
-    .map((job) => job.id)
-
-  if (dayJobIds.length > 0) {
-    const assignments = await db
-      .select()
-      .from(washWorkers)
-      .where(
-        and(
-          eq(washWorkers.carWashId, carWashId),
-          eq(washWorkers.workerId, parsed.data.workerId),
-          inArray(washWorkers.washJobId, dayJobIds)
-        )
+    .where(
+      and(
+        eq(washJobs.carWashId, carWashId),
+        gte(washJobs.startedAt, start),
+        lte(washJobs.startedAt, end),
+        ne(washJobs.status, "VOIDED")
       )
+    )
 
-    for (const assignment of assignments) {
-      const job = jobs.find((item) => item.id === assignment.washJobId)
-      if (!job) continue
-      await db
-        .update(washWorkers)
-        .set({
-          settlementStatus:
-            job.settlementMode === "OWNER_CUT" ? "DEDUCTED" : "PAID",
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(washWorkers.id, assignment.id),
-            eq(washWorkers.carWashId, carWashId)
-          )
-        )
+  const ownerCutJobIds: string[] = []
+  const counterJobIds: string[] = []
+  const unremittedOwnerCutJobIds: string[] = []
+
+  for (const job of dayJobs) {
+    if (job.settlementMode === "OWNER_CUT") {
+      ownerCutJobIds.push(job.id)
+      if (!isWashRemitted(job)) {
+        unremittedOwnerCutJobIds.push(job.id)
+      }
+    } else {
+      counterJobIds.push(job.id)
     }
   }
 
-  const advances = await db
-    .select()
-    .from(expenses)
-    .where(
-      and(
-        eq(expenses.carWashId, carWashId),
-        eq(expenses.workerId, parsed.data.workerId),
-        eq(expenses.occurredOn, date),
-        eq(expenses.type, "ADVANCE")
-      )
-    )
+  const now = new Date()
 
-  for (const advance of advances) {
-    if (advance.settledAt) continue
-    await db
+  await db.transaction(async (tx) => {
+    if (ownerCutJobIds.length > 0) {
+      await tx
+        .update(washWorkers)
+        .set({ settlementStatus: "DEDUCTED", updatedAt: now })
+        .where(
+          and(
+            eq(washWorkers.carWashId, carWashId),
+            eq(washWorkers.workerId, parsed.data.workerId),
+            inArray(washWorkers.washJobId, ownerCutJobIds)
+          )
+        )
+    }
+
+    if (counterJobIds.length > 0) {
+      await tx
+        .update(washWorkers)
+        .set({ settlementStatus: "PAID", updatedAt: now })
+        .where(
+          and(
+            eq(washWorkers.carWashId, carWashId),
+            eq(washWorkers.workerId, parsed.data.workerId),
+            inArray(washWorkers.washJobId, counterJobIds)
+          )
+        )
+    }
+
+    await tx
       .update(expenses)
-      .set({ settledAt: new Date(), updatedAt: new Date() })
-      .where(
-        and(eq(expenses.id, advance.id), eq(expenses.carWashId, carWashId))
-      )
-  }
-
-  if (dayJobIds.length > 0) {
-    const remaining = await db
-      .select()
-      .from(washWorkers)
+      .set({ settledAt: now, updatedAt: now })
       .where(
         and(
-          eq(washWorkers.carWashId, carWashId),
-          inArray(washWorkers.washJobId, dayJobIds)
+          eq(expenses.carWashId, carWashId),
+          eq(expenses.workerId, parsed.data.workerId),
+          eq(expenses.occurredOn, date),
+          eq(expenses.type, "ADVANCE"),
+          isNull(expenses.settledAt)
         )
       )
 
-    const now = new Date()
-    for (const job of jobs) {
-      if (!dayJobIds.includes(job.id)) continue
-      if (job.settlementMode !== "OWNER_CUT") continue
-      if (isWashRemitted(job)) continue
-      const jobAssignments = remaining.filter(
-        (assignment) => assignment.washJobId === job.id
-      )
-      if (
-        jobAssignments.length > 0 &&
-        jobAssignments.every(
-          (assignment) => assignment.settlementStatus === "DEDUCTED"
+    if (unremittedOwnerCutJobIds.length > 0) {
+      const remaining = await tx
+        .select({
+          washJobId: washWorkers.washJobId,
+          settlementStatus: washWorkers.settlementStatus,
+        })
+        .from(washWorkers)
+        .where(
+          and(
+            eq(washWorkers.carWashId, carWashId),
+            inArray(washWorkers.washJobId, unremittedOwnerCutJobIds)
+          )
         )
-      ) {
-        await db
+
+      const statusesByJobId = new Map<string, string[]>()
+      for (const assignment of remaining) {
+        let statuses = statusesByJobId.get(assignment.washJobId)
+        if (!statuses) {
+          statuses = []
+          statusesByJobId.set(assignment.washJobId, statuses)
+        }
+        statuses.push(assignment.settlementStatus)
+      }
+
+      const newlyRemittedJobIds: string[] = []
+      for (const [jobId, statuses] of statusesByJobId) {
+        if (
+          statuses.length > 0 &&
+          statuses.every((status) => status === "DEDUCTED")
+        ) {
+          newlyRemittedJobIds.push(jobId)
+        }
+      }
+
+      if (newlyRemittedJobIds.length > 0) {
+        await tx
           .update(washJobs)
           .set({ remittedAt: now, updatedAt: now })
           .where(
-            and(eq(washJobs.id, job.id), eq(washJobs.carWashId, carWashId))
+            and(
+              eq(washJobs.carWashId, carWashId),
+              inArray(washJobs.id, newlyRemittedJobIds)
+            )
           )
       }
     }
-  }
+  })
 
   revalidateDashboard()
   return ok(undefined)

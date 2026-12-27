@@ -1,4 +1,5 @@
-import { and, count, desc, eq, gte, inArray, lte, ne } from "drizzle-orm"
+import { cache } from "react"
+import { and, count, desc, eq, gte, lte, ne, sql } from "drizzle-orm"
 
 import { db } from "@/db"
 import {
@@ -12,7 +13,12 @@ import {
   washWorkers,
   workers,
 } from "@/db/schema"
-import { kigaliDayRange, kigaliPeriodRange, kigaliToday } from "@/lib/dates"
+import {
+  addKigaliDays,
+  kigaliDayRange,
+  kigaliPeriodRange,
+  kigaliToday,
+} from "@/lib/dates"
 import { computeReportTotals } from "@/lib/report"
 import { isWashRemitted } from "@/lib/wash"
 
@@ -25,39 +31,72 @@ export async function getActiveEquipment(carWashId: string) {
 }
 
 export async function getEquipmentBoardData(carWashId: string) {
-  const items = await getActiveEquipment(carWashId)
-  const [anyItem] = await db
-    .select({ id: equipment.id })
-    .from(equipment)
-    .where(eq(equipment.carWashId, carWashId))
-    .limit(1)
+  const [items, events] = await Promise.all([
+    getActiveEquipment(carWashId),
+    db
+      .select({
+        id: equipmentEvents.id,
+        equipmentId: equipmentEvents.equipmentId,
+        status: equipmentEvents.status,
+        note: equipmentEvents.note,
+        readingValue: equipmentEvents.readingValue,
+        createdAt: equipmentEvents.createdAt,
+      })
+      .from(equipmentEvents)
+      .innerJoin(equipment, eq(equipmentEvents.equipmentId, equipment.id))
+      .where(
+        and(
+          eq(equipmentEvents.carWashId, carWashId),
+          eq(equipment.carWashId, carWashId),
+          eq(equipment.isActive, true)
+        )
+      )
+      .orderBy(desc(equipmentEvents.createdAt))
+      .limit(300),
+  ])
 
-  const itemIds = items.map((item) => item.id)
-  const events =
-    itemIds.length === 0
-      ? []
-      : await db
-          .select()
-          .from(equipmentEvents)
-          .where(
-            and(
-              eq(equipmentEvents.carWashId, carWashId),
-              inArray(equipmentEvents.equipmentId, itemIds)
-            )
-          )
-          .orderBy(desc(equipmentEvents.createdAt))
+  const hasAnyEquipment =
+    items.length > 0
+      ? true
+      : Boolean(
+          (
+            await db
+              .select({ id: equipment.id })
+              .from(equipment)
+              .where(eq(equipment.carWashId, carWashId))
+              .limit(1)
+          )[0]
+        )
+
+  const eventsByEquipmentId = new Map<
+    string,
+    {
+      id: string
+      status: (typeof equipmentEvents.$inferSelect)["status"]
+      note: string
+      readingValue: number | null
+      createdAt: string
+    }[]
+  >()
+
+  for (const event of events) {
+    let list = eventsByEquipmentId.get(event.equipmentId)
+    if (!list) {
+      list = []
+      eventsByEquipmentId.set(event.equipmentId, list)
+    }
+    list.push({
+      id: event.id,
+      status: event.status,
+      note: event.note,
+      readingValue: event.readingValue,
+      createdAt: event.createdAt.toISOString(),
+    })
+  }
 
   return {
     items: items.map((item) => {
-      const history = events
-        .filter((event) => event.equipmentId === item.id)
-        .map((event) => ({
-          id: event.id,
-          status: event.status,
-          note: event.note,
-          readingValue: event.readingValue,
-          createdAt: event.createdAt.toISOString(),
-        }))
+      const history = eventsByEquipmentId.get(item.id) ?? []
 
       if (
         history.length === 0 &&
@@ -78,11 +117,11 @@ export async function getEquipmentBoardData(carWashId: string) {
         history,
       }
     }),
-    hasAnyEquipment: Boolean(anyItem),
+    hasAnyEquipment,
   }
 }
 
-export async function getOutOfServiceEquipment(carWashId: string) {
+export const getOutOfServiceEquipment = cache(async (carWashId: string) => {
   return db
     .select({
       id: equipment.id,
@@ -97,118 +136,129 @@ export async function getOutOfServiceEquipment(carWashId: string) {
       )
     )
     .orderBy(equipment.name)
-}
+})
 
-export async function getCarWash(carWashId: string) {
+export const getCarWash = cache(async (carWashId: string) => {
   const [carWash] = await db
     .select()
     .from(carWashes)
     .where(eq(carWashes.id, carWashId))
     .limit(1)
   return carWash ?? null
-}
+})
 
-export async function getDashboardNavCounts(carWashId: string) {
+export const getDashboardNavCounts = cache(async (carWashId: string) => {
   const { start, end } = kigaliDayRange()
-  const [[queue], [staff], [alerts]] = await Promise.all([
+  const [row] = await db
+    .select({
+      queue: sql<number>`(
+        select count(*)::int from ${washJobs}
+        where ${washJobs.carWashId} = ${carWashId}
+          and ${washJobs.status} = 'IN_PROGRESS'
+          and ${washJobs.startedAt} >= ${start}
+          and ${washJobs.startedAt} <= ${end}
+      )`,
+      workers: sql<number>`(
+        select count(*)::int from ${workers}
+        where ${workers.carWashId} = ${carWashId}
+          and ${workers.isActive} = true
+      )`,
+      equipment: sql<number>`(
+        select count(*)::int from ${equipment}
+        where ${equipment.carWashId} = ${carWashId}
+          and ${equipment.isActive} = true
+          and ${equipment.status} = 'OUT_OF_SERVICE'
+      )`,
+    })
+    .from(carWashes)
+    .where(eq(carWashes.id, carWashId))
+    .limit(1)
+
+  return {
+    queue: Number(row?.queue ?? 0),
+    workers: Number(row?.workers ?? 0),
+    equipment: Number(row?.equipment ?? 0),
+  }
+})
+
+export async function getNewWashPageData(carWashId: string) {
+  const ninetyDaysAgo = kigaliDayRange(addKigaliDays(kigaliToday(), -89)).start
+  const [
+    carWash,
+    categories,
+    staff,
+    usageRows,
+    recentVehicles,
+    busyAssignments,
+    recentAssignments,
+  ] = await Promise.all([
+    getCarWash(carWashId),
     db
-      .select({ value: count() })
+      .select()
+      .from(vehicleCategories)
+      .where(
+        and(
+          eq(vehicleCategories.carWashId, carWashId),
+          eq(vehicleCategories.isActive, true)
+        )
+      ),
+    db
+      .select()
+      .from(workers)
+      .where(and(eq(workers.carWashId, carWashId), eq(workers.isActive, true))),
+    db
+      .select({
+        categoryId: washJobs.categoryId,
+        uses: count(),
+      })
       .from(washJobs)
       .where(
         and(
           eq(washJobs.carWashId, carWashId),
-          eq(washJobs.status, "IN_PROGRESS"),
-          gte(washJobs.startedAt, start),
-          lte(washJobs.startedAt, end)
+          ne(washJobs.status, "VOIDED"),
+          gte(washJobs.startedAt, ninetyDaysAgo)
         )
-      ),
+      )
+      .groupBy(washJobs.categoryId),
     db
-      .select({ value: count() })
-      .from(workers)
-      .where(and(eq(workers.carWashId, carWashId), eq(workers.isActive, true))),
+      .select({
+        id: vehicles.id,
+        plate: vehicles.plate,
+        categoryId: vehicles.categoryId,
+        visitCount: vehicles.visitCount,
+        categoryName: vehicleCategories.name,
+      })
+      .from(vehicles)
+      .leftJoin(
+        vehicleCategories,
+        eq(vehicles.categoryId, vehicleCategories.id)
+      )
+      .where(eq(vehicles.carWashId, carWashId))
+      .orderBy(desc(vehicles.lastVisitAt), desc(vehicles.visitCount))
+      .limit(8),
     db
-      .select({ value: count() })
-      .from(equipment)
+      .select({ workerId: washWorkers.workerId })
+      .from(washWorkers)
+      .innerJoin(washJobs, eq(washWorkers.washJobId, washJobs.id))
       .where(
         and(
-          eq(equipment.carWashId, carWashId),
-          eq(equipment.isActive, true),
-          eq(equipment.status, "OUT_OF_SERVICE")
+          eq(washWorkers.carWashId, carWashId),
+          eq(washJobs.carWashId, carWashId),
+          eq(washJobs.status, "IN_PROGRESS")
         )
       ),
+    db
+      .select({
+        workerId: washWorkers.workerId,
+      })
+      .from(washWorkers)
+      .innerJoin(washJobs, eq(washWorkers.washJobId, washJobs.id))
+      .where(
+        and(eq(washJobs.carWashId, carWashId), ne(washJobs.status, "VOIDED"))
+      )
+      .orderBy(desc(washJobs.startedAt))
+      .limit(24),
   ])
-
-  return {
-    queue: Number(queue?.value ?? 0),
-    workers: Number(staff?.value ?? 0),
-    equipment: Number(alerts?.value ?? 0),
-  }
-}
-
-export async function getNewWashPageData(carWashId: string) {
-  const carWash = await getCarWash(carWashId)
-  const [categories, staff, usageRows, recentVehicles, activeJobs, recentAssignments] =
-    await Promise.all([
-      db
-        .select()
-        .from(vehicleCategories)
-        .where(
-          and(
-            eq(vehicleCategories.carWashId, carWashId),
-            eq(vehicleCategories.isActive, true)
-          )
-        ),
-      db
-        .select()
-        .from(workers)
-        .where(and(eq(workers.carWashId, carWashId), eq(workers.isActive, true))),
-      db
-        .select({
-          categoryId: washJobs.categoryId,
-          uses: count(),
-        })
-        .from(washJobs)
-        .where(
-          and(eq(washJobs.carWashId, carWashId), ne(washJobs.status, "VOIDED"))
-        )
-        .groupBy(washJobs.categoryId),
-      db
-        .select({
-          id: vehicles.id,
-          plate: vehicles.plate,
-          categoryId: vehicles.categoryId,
-          visitCount: vehicles.visitCount,
-          categoryName: vehicleCategories.name,
-        })
-        .from(vehicles)
-        .leftJoin(
-          vehicleCategories,
-          eq(vehicles.categoryId, vehicleCategories.id)
-        )
-        .where(eq(vehicles.carWashId, carWashId))
-        .orderBy(desc(vehicles.lastVisitAt), desc(vehicles.visitCount))
-        .limit(8),
-      db
-        .select({ id: washJobs.id })
-        .from(washJobs)
-        .where(
-          and(
-            eq(washJobs.carWashId, carWashId),
-            eq(washJobs.status, "IN_PROGRESS")
-          )
-        ),
-      db
-        .select({
-          workerId: washWorkers.workerId,
-        })
-        .from(washWorkers)
-        .innerJoin(washJobs, eq(washWorkers.washJobId, washJobs.id))
-        .where(
-          and(eq(washJobs.carWashId, carWashId), ne(washJobs.status, "VOIDED"))
-        )
-        .orderBy(desc(washJobs.startedAt))
-        .limit(24),
-    ])
 
   const usageByCategory = new Map(
     usageRows
@@ -223,20 +273,6 @@ export async function getNewWashPageData(carWashId: string) {
     }))
     .sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name))
 
-  const activeJobIds = activeJobs.map((job) => job.id)
-  const busyAssignments =
-    activeJobIds.length === 0
-      ? []
-      : await db
-          .select({ workerId: washWorkers.workerId })
-          .from(washWorkers)
-          .where(
-            and(
-              eq(washWorkers.carWashId, carWashId),
-              inArray(washWorkers.washJobId, activeJobIds)
-            )
-          )
-
   const activeJobsByWorker = new Map<string, number>()
   for (const assignment of busyAssignments) {
     activeJobsByWorker.set(
@@ -246,8 +282,10 @@ export async function getNewWashPageData(carWashId: string) {
   }
 
   const recentWorkerIds: string[] = []
+  const recentWorkerSet = new Set<string>()
   for (const assignment of recentAssignments) {
-    if (!recentWorkerIds.includes(assignment.workerId)) {
+    if (!recentWorkerSet.has(assignment.workerId)) {
+      recentWorkerSet.add(assignment.workerId)
       recentWorkerIds.push(assignment.workerId)
     }
   }
@@ -258,7 +296,7 @@ export async function getNewWashPageData(carWashId: string) {
     ...staff
       .filter(
         (worker) =>
-          !recentWorkerIds.includes(worker.id) &&
+          !recentWorkerSet.has(worker.id) &&
           (activeJobsByWorker.get(worker.id) ?? 0) === 0
       )
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -267,7 +305,7 @@ export async function getNewWashPageData(carWashId: string) {
     ...staff
       .filter(
         (worker) =>
-          !recentWorkerIds.includes(worker.id) &&
+          !recentWorkerSet.has(worker.id) &&
           (activeJobsByWorker.get(worker.id) ?? 0) > 0
       )
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -293,151 +331,237 @@ export async function getNewWashPageData(carWashId: string) {
 
 export async function getQueueJobs(carWashId: string) {
   const { start, end } = kigaliDayRange()
-  const jobs = await db
-    .select()
-    .from(washJobs)
-    .where(
-      and(
-        eq(washJobs.carWashId, carWashId),
-        gte(washJobs.startedAt, start),
-        lte(washJobs.startedAt, end)
+  const [jobs, assignments] = await Promise.all([
+    db
+      .select()
+      .from(washJobs)
+      .where(
+        and(
+          eq(washJobs.carWashId, carWashId),
+          gte(washJobs.startedAt, start),
+          lte(washJobs.startedAt, end)
+        )
       )
-    )
-    .orderBy(desc(washJobs.startedAt))
+      .orderBy(desc(washJobs.startedAt)),
+    db
+      .select({
+        washJobId: washWorkers.washJobId,
+        workerId: washWorkers.workerId,
+        shareAmount: washWorkers.shareAmount,
+        workerName: workers.name,
+      })
+      .from(washWorkers)
+      .innerJoin(washJobs, eq(washWorkers.washJobId, washJobs.id))
+      .innerJoin(workers, eq(washWorkers.workerId, workers.id))
+      .where(
+        and(
+          eq(washWorkers.carWashId, carWashId),
+          eq(washJobs.carWashId, carWashId),
+          gte(washJobs.startedAt, start),
+          lte(washJobs.startedAt, end)
+        )
+      ),
+  ])
 
-  const jobIds = jobs.map((job) => job.id)
-  const assignments =
-    jobIds.length === 0
-      ? []
-      : await db
-          .select({
-            washJobId: washWorkers.washJobId,
-            workerId: washWorkers.workerId,
-            shareAmount: washWorkers.shareAmount,
-            workerName: workers.name,
-          })
-          .from(washWorkers)
-          .innerJoin(workers, eq(washWorkers.workerId, workers.id))
-          .where(
-            and(
-              eq(washWorkers.carWashId, carWashId),
-              inArray(washWorkers.washJobId, jobIds)
-            )
-          )
+  const assignmentsByJobId = new Map<string, typeof assignments>()
+  for (const assignment of assignments) {
+    let list = assignmentsByJobId.get(assignment.washJobId)
+    if (!list) {
+      list = []
+      assignmentsByJobId.set(assignment.washJobId, list)
+    }
+    list.push(assignment)
+  }
 
   return jobs.map((job) => ({
     ...job,
     startedAt: job.startedAt.toISOString(),
     completedAt: job.completedAt?.toISOString() ?? null,
     remittedAt: job.remittedAt?.toISOString() ?? null,
-    workers: assignments.filter((assignment) => assignment.washJobId === job.id),
+    workers: assignmentsByJobId.get(job.id) ?? [],
   }))
 }
 
-export async function getWorkerDayBreakdown(carWashId: string, date = kigaliToday()) {
-  const { start, end } = kigaliDayRange(date)
-  const staff = await db
-    .select()
-    .from(workers)
-    .where(eq(workers.carWashId, carWashId))
-    .orderBy(workers.name)
+type BreakdownJob = {
+  id: string
+  chargedAmount: number
+  settlementMode: (typeof washJobs.$inferSelect)["settlementMode"]
+  paymentStatus: (typeof washJobs.$inferSelect)["paymentStatus"]
+  remittedAt: Date | null
+}
 
-  const jobs = await db
-    .select()
-    .from(washJobs)
-    .where(
-      and(
-        eq(washJobs.carWashId, carWashId),
-        gte(washJobs.startedAt, start),
-        lte(washJobs.startedAt, end),
-        ne(washJobs.status, "VOIDED")
-      )
+type BreakdownAssignment = {
+  washJobId: string
+  workerId: string
+  shareAmount: number
+  settlementStatus: (typeof washWorkers.$inferSelect)["settlementStatus"]
+}
+
+type BreakdownAdvance = {
+  workerId: string | null
+  amount: number
+  settledAt: Date | null
+}
+
+function computeWorkerDayBreakdown(
+  staff: (typeof workers.$inferSelect)[],
+  jobs: BreakdownJob[],
+  assignments: BreakdownAssignment[],
+  advances: BreakdownAdvance[]
+) {
+  const jobsById = new Map(jobs.map((job) => [job.id, job]))
+  const jobShareTotals = new Map<string, { shareSum: number; teamSize: number }>()
+  const assignmentsByWorkerId = new Map<string, BreakdownAssignment[]>()
+
+  for (const assignment of assignments) {
+    const agg = jobShareTotals.get(assignment.washJobId)
+    if (agg) {
+      agg.shareSum += assignment.shareAmount
+      agg.teamSize += 1
+    } else {
+      jobShareTotals.set(assignment.washJobId, {
+        shareSum: assignment.shareAmount,
+        teamSize: 1,
+      })
+    }
+
+    let list = assignmentsByWorkerId.get(assignment.workerId)
+    if (!list) {
+      list = []
+      assignmentsByWorkerId.set(assignment.workerId, list)
+    }
+    list.push(assignment)
+  }
+
+  const ownerCutPerWorkerByJobId = new Map<string, number>()
+  for (const job of jobs) {
+    if (job.settlementMode !== "OWNER_CUT" || isWashRemitted(job)) continue
+    const agg = jobShareTotals.get(job.id)
+    if (!agg) continue
+    const ownerCut = job.chargedAmount - agg.shareSum
+    ownerCutPerWorkerByJobId.set(
+      job.id,
+      Math.round(ownerCut / Math.max(agg.teamSize, 1))
     )
+  }
 
-  const jobIds = jobs.map((job) => job.id)
-  const assignments =
-    jobIds.length === 0
-      ? []
-      : await db
-          .select()
-          .from(washWorkers)
-          .where(
-            and(
-              eq(washWorkers.carWashId, carWashId),
-              inArray(washWorkers.washJobId, jobIds)
-            )
-          )
-
-  const advances = await db
-    .select()
-    .from(expenses)
-    .where(
-      and(
-        eq(expenses.carWashId, carWashId),
-        eq(expenses.occurredOn, date),
-        eq(expenses.type, "ADVANCE")
-      )
+  const unsettledAdvancesByWorkerId = new Map<string, number>()
+  for (const expense of advances) {
+    if (!expense.workerId || expense.settledAt) continue
+    unsettledAdvancesByWorkerId.set(
+      expense.workerId,
+      (unsettledAdvancesByWorkerId.get(expense.workerId) ?? 0) + expense.amount
     )
+  }
 
   return staff.map((worker) => {
-    const workerAssignments = assignments.filter(
-      (assignment) => assignment.workerId === worker.id
-    )
-    const workerJobs = workerAssignments
-      .map((assignment) => jobs.find((job) => job.id === assignment.washJobId))
-      .filter((job): job is NonNullable<typeof job> => Boolean(job))
+    const workerAssignments = assignmentsByWorkerId.get(worker.id) ?? []
+    let cars = 0
+    let earned = 0
+    let remittanceOwed = 0
+    let counterPayDue = 0
+    let pendingAssignments = 0
 
-    const earned = workerAssignments.reduce(
-      (sum, assignment) => sum + assignment.shareAmount,
-      0
-    )
+    for (const assignment of workerAssignments) {
+      earned += assignment.shareAmount
+      if (assignment.settlementStatus === "PENDING") {
+        pendingAssignments += 1
+      }
 
-    const remittanceOwed = workerAssignments.reduce((sum, assignment) => {
-      const job = jobs.find((item) => item.id === assignment.washJobId)
-      if (!job || job.settlementMode !== "OWNER_CUT") return sum
-      if (isWashRemitted(job)) return sum
-      if (assignment.settlementStatus === "DEDUCTED") return sum
-      const jobAssignments = assignments.filter(
-        (item) => item.washJobId === job.id
-      )
-      const teamSize = jobAssignments.length
-      const ownerCut =
-        job.chargedAmount -
-        jobAssignments.reduce(
-          (shareSum, item) => shareSum + item.shareAmount,
-          0
-        )
-      return sum + Math.round(ownerCut / Math.max(teamSize, 1))
-    }, 0)
+      const job = jobsById.get(assignment.washJobId)
+      if (!job) continue
+      cars += 1
 
-    const counterPayDue = workerAssignments.reduce((sum, assignment) => {
-      const job = jobs.find((item) => item.id === assignment.washJobId)
-      if (!job || job.settlementMode !== "PAY_AT_COUNTER") return sum
-      if (assignment.settlementStatus !== "PENDING") return sum
-      return sum + assignment.shareAmount
-    }, 0)
+      if (
+        job.settlementMode === "OWNER_CUT" &&
+        !isWashRemitted(job) &&
+        assignment.settlementStatus !== "DEDUCTED"
+      ) {
+        remittanceOwed += ownerCutPerWorkerByJobId.get(job.id) ?? 0
+      } else if (
+        job.settlementMode === "PAY_AT_COUNTER" &&
+        assignment.settlementStatus === "PENDING"
+      ) {
+        counterPayDue += assignment.shareAmount
+      }
+    }
 
-    const advanceTotal = advances
-      .filter(
-        (expense) => expense.workerId === worker.id && !expense.settledAt
-      )
-      .reduce((sum, expense) => sum + expense.amount, 0)
-
+    const advanceTotal = unsettledAdvancesByWorkerId.get(worker.id) ?? 0
     const net = counterPayDue - remittanceOwed - advanceTotal
 
     return {
       worker,
-      cars: workerJobs.length,
+      cars,
       earned,
       remittanceOwed,
       advances: advanceTotal,
       counterPayDue,
       net,
-      pendingAssignments: workerAssignments.filter(
-        (assignment) => assignment.settlementStatus === "PENDING"
-      ).length,
+      pendingAssignments,
     }
   })
+}
+
+export async function getWorkerDayBreakdown(carWashId: string, date = kigaliToday()) {
+  const { start, end } = kigaliDayRange(date)
+  const [staff, jobs, assignments, advances] = await Promise.all([
+    db
+      .select()
+      .from(workers)
+      .where(eq(workers.carWashId, carWashId))
+      .orderBy(workers.name),
+    db
+      .select({
+        id: washJobs.id,
+        chargedAmount: washJobs.chargedAmount,
+        settlementMode: washJobs.settlementMode,
+        paymentStatus: washJobs.paymentStatus,
+        remittedAt: washJobs.remittedAt,
+      })
+      .from(washJobs)
+      .where(
+        and(
+          eq(washJobs.carWashId, carWashId),
+          gte(washJobs.startedAt, start),
+          lte(washJobs.startedAt, end),
+          ne(washJobs.status, "VOIDED")
+        )
+      ),
+    db
+      .select({
+        washJobId: washWorkers.washJobId,
+        workerId: washWorkers.workerId,
+        shareAmount: washWorkers.shareAmount,
+        settlementStatus: washWorkers.settlementStatus,
+      })
+      .from(washWorkers)
+      .innerJoin(washJobs, eq(washWorkers.washJobId, washJobs.id))
+      .where(
+        and(
+          eq(washWorkers.carWashId, carWashId),
+          eq(washJobs.carWashId, carWashId),
+          gte(washJobs.startedAt, start),
+          lte(washJobs.startedAt, end),
+          ne(washJobs.status, "VOIDED")
+        )
+      ),
+    db
+      .select({
+        workerId: expenses.workerId,
+        amount: expenses.amount,
+        settledAt: expenses.settledAt,
+      })
+      .from(expenses)
+      .where(
+        and(
+          eq(expenses.carWashId, carWashId),
+          eq(expenses.occurredOn, date),
+          eq(expenses.type, "ADVANCE")
+        )
+      ),
+  ])
+
+  return computeWorkerDayBreakdown(staff, jobs, assignments, advances)
 }
 
 export async function getDailyReport(
@@ -446,55 +570,79 @@ export async function getDailyReport(
   to = from
 ) {
   const { start, end } = kigaliPeriodRange(from, to)
-  const carWash = await getCarWash(carWashId)
-  const jobs = await db
-    .select()
-    .from(washJobs)
-    .where(
-      and(
-        eq(washJobs.carWashId, carWashId),
-        gte(washJobs.startedAt, start),
-        lte(washJobs.startedAt, end),
-        ne(washJobs.status, "VOIDED")
+  const [carWash, jobs, assignments, periodExpenses, staff] = await Promise.all([
+    getCarWash(carWashId),
+    db
+      .select({
+        id: washJobs.id,
+        chargedAmount: washJobs.chargedAmount,
+        ownerExpectedCut: washJobs.ownerExpectedCut,
+        settlementMode: washJobs.settlementMode,
+        status: washJobs.status,
+        paymentStatus: washJobs.paymentStatus,
+        remittedAt: washJobs.remittedAt,
+        categoryName: washJobs.categoryName,
+      })
+      .from(washJobs)
+      .where(
+        and(
+          eq(washJobs.carWashId, carWashId),
+          gte(washJobs.startedAt, start),
+          lte(washJobs.startedAt, end),
+          ne(washJobs.status, "VOIDED")
+        )
+      ),
+    db
+      .select({
+        washJobId: washWorkers.washJobId,
+        workerId: washWorkers.workerId,
+        shareAmount: washWorkers.shareAmount,
+        settlementStatus: washWorkers.settlementStatus,
+      })
+      .from(washWorkers)
+      .innerJoin(washJobs, eq(washWorkers.washJobId, washJobs.id))
+      .where(
+        and(
+          eq(washWorkers.carWashId, carWashId),
+          eq(washJobs.carWashId, carWashId),
+          gte(washJobs.startedAt, start),
+          lte(washJobs.startedAt, end),
+          ne(washJobs.status, "VOIDED")
+        )
+      ),
+    db
+      .select()
+      .from(expenses)
+      .where(
+        and(
+          eq(expenses.carWashId, carWashId),
+          gte(expenses.occurredOn, from),
+          lte(expenses.occurredOn, to)
+        )
       )
-    )
-
-  const jobIds = jobs.map((job) => job.id)
-  const assignments =
-    jobIds.length === 0
-      ? []
-      : await db
-          .select()
-          .from(washWorkers)
-          .where(
-            and(
-              eq(washWorkers.carWashId, carWashId),
-              inArray(washWorkers.washJobId, jobIds)
-            )
-          )
-
-  const periodExpenses = await db
-    .select()
-    .from(expenses)
-    .where(
-      and(
-        eq(expenses.carWashId, carWashId),
-        gte(expenses.occurredOn, from),
-        lte(expenses.occurredOn, to)
-      )
-    )
-    .orderBy(desc(expenses.createdAt))
-
-  const staff = await db
-    .select()
-    .from(workers)
-    .where(eq(workers.carWashId, carWashId))
+      .orderBy(desc(expenses.createdAt)),
+    db
+      .select()
+      .from(workers)
+      .where(eq(workers.carWashId, carWashId))
+      .orderBy(workers.name),
+  ])
 
   const { totals, categories } = computeReportTotals(
     jobs,
     assignments,
     periodExpenses
   )
+
+  const workerBreakdown =
+    from === to
+      ? computeWorkerDayBreakdown(
+          staff,
+          jobs,
+          assignments,
+          periodExpenses.filter((expense) => expense.type === "ADVANCE")
+        )
+      : []
 
   return {
     carWash,
@@ -506,5 +654,6 @@ export async function getDailyReport(
     workers: staff,
     totals,
     categories,
+    workerBreakdown,
   }
 }

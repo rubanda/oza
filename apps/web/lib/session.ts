@@ -1,14 +1,15 @@
+import { cache } from "react"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 
 import { auth } from "@/lib/auth"
 import { isUserActive } from "@/lib/team"
 
-export async function getSession() {
+export const getSession = cache(async () => {
   return auth.api.getSession({
     headers: await headers(),
   })
-}
+})
 
 export function postAuthPath(user: {
   carWashId?: string | null

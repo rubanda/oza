@@ -1,7 +1,6 @@
 "use client"
 
-import { useRef, useState, useTransition } from "react"
-import { useRouter } from "next/navigation"
+import { useRef, useState } from "react"
 
 import { Button } from "@workspace/ui/components/button"
 
@@ -25,8 +24,6 @@ export function ProfileForm({
   email: string
   image: string | null
 }) {
-  const router = useRouter()
-  const [, startTransition] = useTransition()
   const fileRef = useRef<HTMLInputElement>(null)
   const [photo, setPhoto] = useState(image)
   const [photoMessage, setPhotoMessage] = useState<string | null>(null)
@@ -50,9 +47,6 @@ export function ProfileForm({
         setPhotoMessage(result.error)
       } else {
         setPhotoMessage("Photo saved.")
-        startTransition(() => {
-          router.refresh()
-        })
       }
     } catch (error) {
       setPhoto(image)
@@ -124,11 +118,6 @@ export function ProfileForm({
           )
           setNamePending(false)
           setNameMessage(result.ok ? "Name saved." : result.error)
-          if (result.ok) {
-            startTransition(() => {
-              router.refresh()
-            })
-          }
         }}
       >
         <div className="grid gap-2">
@@ -257,9 +246,6 @@ export function ProfileForm({
           setPhoto(null)
           setConfirmRemovePhoto(false)
           setPhotoMessage("Photo removed.")
-          startTransition(() => {
-            router.refresh()
-          })
         }}
       />
     </div>

@@ -1,7 +1,6 @@
 "use client"
 
-import { useState, useTransition } from "react"
-import { useRouter } from "next/navigation"
+import { useState } from "react"
 
 import { Button } from "@workspace/ui/components/button"
 
@@ -16,8 +15,6 @@ export function SettingsPaymentMethodsForm({
   enabledMethods: ConfigurablePaymentMethod[]
   isOwner: boolean
 }) {
-  const router = useRouter()
-  const [, startTransition] = useTransition()
   const [methods, setMethods] = useState(enabledMethods)
   const [message, setMessage] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
@@ -44,11 +41,6 @@ export function SettingsPaymentMethodsForm({
         const result = await updatePaymentMethods({ methods })
         setPending(false)
         setMessage(result.ok ? "Payment methods saved." : result.error)
-        if (result.ok) {
-          startTransition(() => {
-            router.refresh()
-          })
-        }
       }}
     >
       <p className="text-sm text-muted-foreground">

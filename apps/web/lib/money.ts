@@ -1,5 +1,7 @@
+const rwfFormatter = new Intl.NumberFormat("en-RW")
+
 export function formatAmount(amount: number) {
-  return new Intl.NumberFormat("en-RW").format(amount)
+  return rwfFormatter.format(amount)
 }
 
 export function formatRwf(amount: number) {

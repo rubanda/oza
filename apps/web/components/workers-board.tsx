@@ -1,7 +1,6 @@
 "use client"
 
-import { useMemo, useState, useTransition } from "react"
-import { useRouter } from "next/navigation"
+import { useMemo, useState } from "react"
 import { ChevronDown, ChevronRight, Phone, Plus } from "lucide-react"
 
 import { Button } from "@workspace/ui/components/button"
@@ -54,8 +53,6 @@ function settleLabel(row: WorkerRow) {
 }
 
 export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
-  const router = useRouter()
-  const [, startTransition] = useTransition()
   const [filter, setFilter] = useState<Filter>("all")
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -182,11 +179,6 @@ export function WorkersBoard({ rows }: { rows: WorkerRow[] }) {
         row={selected}
         onClose={() => setSelectedId(null)}
         onMessage={setMessage}
-        onRefresh={() =>
-          startTransition(() => {
-            router.refresh()
-          })
-        }
       />
     </div>
   )
@@ -196,12 +188,10 @@ function WorkerDetailSheet({
   row,
   onClose,
   onMessage,
-  onRefresh,
 }: {
   row: WorkerRow | null
   onClose: () => void
   onMessage: (message: string | null) => void
-  onRefresh: () => void
 }) {
   const [advanceOpen, setAdvanceOpen] = useState(false)
   const [amount, setAmount] = useState("")
@@ -230,7 +220,6 @@ function WorkerDetailSheet({
       `${formatRwf(parsedAmount)} advance recorded for ${row.worker.name}.`
     )
     resetAdvance()
-    onRefresh()
   }
 
   async function settle() {
@@ -243,7 +232,6 @@ function WorkerDetailSheet({
       return
     }
     onMessage(`${row.worker.name} settled.`)
-    onRefresh()
     onClose()
   }
 

@@ -1,7 +1,6 @@
 "use client"
 
-import { useMemo, useState, useTransition } from "react"
-import { useRouter } from "next/navigation"
+import { useMemo, useState } from "react"
 import { ChevronRight, Plus } from "lucide-react"
 
 import { Button } from "@workspace/ui/components/button"
@@ -59,8 +58,6 @@ export function EquipmentBoard({
   hasAnyEquipment: boolean
   isOwner: boolean
 }) {
-  const router = useRouter()
-  const [, startTransition] = useTransition()
   const [filter, setFilter] = useState<Filter>("all")
   const [query, setQuery] = useState("")
   const [message, setMessage] = useState<string | null>(null)
@@ -97,9 +94,6 @@ export function EquipmentBoard({
     setMessage(success)
     setSelectedId(null)
     setSheetMode(null)
-    startTransition(() => {
-      router.refresh()
-    })
     return true
   }
 

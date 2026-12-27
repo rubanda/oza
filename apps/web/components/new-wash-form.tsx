@@ -1,7 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState, useTransition } from "react"
-import { useRouter } from "next/navigation"
+import { useEffect, useMemo, useState } from "react"
 import { Check, ChevronRight } from "lucide-react"
 
 import { Button } from "@workspace/ui/components/button"
@@ -12,7 +11,7 @@ import { BottomSheet } from "@/components/bottom-sheet"
 import { EquipmentAlert } from "@/components/equipment-alert"
 import { Input, Label } from "@/components/ui/field"
 import { PAYMENT_LABELS, SETTLEMENT_LABELS } from "@/lib/constants"
-import { formatRwf, parseRwfInput } from "@/lib/money"
+import { formatAmount, formatRwf, parseRwfInput } from "@/lib/money"
 import {
   parseEnabledPaymentMethods,
   washPaymentOptions,
@@ -71,8 +70,6 @@ export function NewWashForm({
   enabledPaymentMethods?: ConfigurablePaymentMethod[]
 }) {
   const paymentOptions = washPaymentOptions(enabledPaymentMethods)
-  const router = useRouter()
-  const [, startTransition] = useTransition()
   const defaultCategory = categories[0]
   const [plate, setPlate] = useState("")
   const [hits, setHits] = useState<VehicleHit[]>([])
@@ -271,9 +268,6 @@ export function NewWashForm({
     setSheet(null)
     setWorkerQuery("")
     window.scrollTo({ top: 0, behavior: "smooth" })
-    startTransition(() => {
-      router.refresh()
-    })
   }
 
   const startHint = !plateReady
@@ -523,7 +517,7 @@ export function NewWashForm({
               <span className="text-sm font-medium">
                 {formatRwf(chargedAmount)}
                 {settlementMode === "OWNER_CUT"
-                  ? ` · Owner's cut (${new Intl.NumberFormat("en-RW").format(ownerExpectedCut)})`
+                  ? ` · Owner's cut (${formatAmount(ownerExpectedCut)})`
                   : ` · ${SETTLEMENT_LABELS[settlementMode]}`}
               </span>
               <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">

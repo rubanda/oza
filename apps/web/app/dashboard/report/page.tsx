@@ -2,7 +2,7 @@ import { Suspense } from "react"
 
 import { ReportBoard } from "@/components/report-board"
 import { resolveReportRange, type ReportRangeParams } from "@/lib/dates"
-import { getDailyReport, getWorkerDayBreakdown } from "@/lib/queries"
+import { getDailyReport } from "@/lib/queries"
 import { requireCarWashSession } from "@/lib/session"
 
 export default function ReportPage({
@@ -28,9 +28,7 @@ async function ReportPageContent({
   const report = await getDailyReport(carWashId, selected.from, selected.to)
   const pendingRows =
     selected.from === selected.to
-      ? (await getWorkerDayBreakdown(carWashId, selected.from)).filter(
-          (row) => row.net < 0
-        )
+      ? report.workerBreakdown.filter((row) => row.net < 0)
       : []
   const pendingWorkers = pendingRows.length
   const pendingCollect = pendingRows.reduce(

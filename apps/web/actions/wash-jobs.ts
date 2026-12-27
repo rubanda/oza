@@ -97,25 +97,42 @@ export async function createWashJob(input: unknown) {
   }
   const ownerExpectedCut = parsed.data.chargedAmount - workerShareTotal
 
-  const [category] = await db
-    .select()
-    .from(vehicleCategories)
-    .where(
-      and(
-        eq(vehicleCategories.id, parsed.data.categoryId),
-        eq(vehicleCategories.carWashId, carWashId),
-        eq(vehicleCategories.isActive, true)
+  const workerIds = parsed.data.workerShares.map((share) => share.workerId)
+  const uniqueWorkerIds = new Set(workerIds)
+  if (uniqueWorkerIds.size !== workerIds.length) {
+    return fail("Each worker can only be selected once.")
+  }
+
+  const [[category], [carWash], selectedWorkers] = await Promise.all([
+    db
+      .select()
+      .from(vehicleCategories)
+      .where(
+        and(
+          eq(vehicleCategories.id, parsed.data.categoryId),
+          eq(vehicleCategories.carWashId, carWashId),
+          eq(vehicleCategories.isActive, true)
+        )
       )
-    )
-    .limit(1)
+      .limit(1),
+    db
+      .select({ enabledPaymentMethods: carWashes.enabledPaymentMethods })
+      .from(carWashes)
+      .where(eq(carWashes.id, carWashId))
+      .limit(1),
+    db
+      .select({ id: workers.id })
+      .from(workers)
+      .where(
+        and(
+          eq(workers.carWashId, carWashId),
+          eq(workers.isActive, true),
+          inArray(workers.id, workerIds)
+        )
+      ),
+  ])
 
   if (!category) return fail("Choose a vehicle category.")
-
-  const [carWash] = await db
-    .select({ enabledPaymentMethods: carWashes.enabledPaymentMethods })
-    .from(carWashes)
-    .where(eq(carWashes.id, carWashId))
-    .limit(1)
 
   if (
     !isPaymentMethodAllowed(
@@ -126,63 +143,39 @@ export async function createWashJob(input: unknown) {
     return fail("That payment method is turned off in Settings.")
   }
 
-  const workerIds = parsed.data.workerShares.map((share) => share.workerId)
-  const uniqueWorkerIds = new Set(workerIds)
-  if (uniqueWorkerIds.size !== workerIds.length) {
-    return fail("Each worker can only be selected once.")
-  }
-
-  const selectedWorkers = await db
-    .select()
-    .from(workers)
-    .where(
-      and(
-        eq(workers.carWashId, carWashId),
-        eq(workers.isActive, true),
-        inArray(workers.id, workerIds)
-      )
-    )
-
   if (selectedWorkers.length !== workerIds.length) {
     return fail("Select active workers from this car wash.")
   }
 
   const washJobId = createId()
+  const now = new Date()
 
   await db.transaction(async (tx) => {
-    const [existing] = await tx
-      .select()
-      .from(vehicles)
-      .where(and(eq(vehicles.carWashId, carWashId), eq(vehicles.plate, plate)))
-      .limit(1)
-
-    let vehicleId = existing?.id
-    if (existing) {
-      await tx
-        .update(vehicles)
-        .set({
-          categoryId: category.id,
-          visitCount: sql`${vehicles.visitCount} + 1`,
-          lastVisitAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .where(eq(vehicles.id, existing.id))
-    } else {
-      vehicleId = createId()
-      await tx.insert(vehicles).values({
-        id: vehicleId,
+    const [vehicle] = await tx
+      .insert(vehicles)
+      .values({
+        id: createId(),
         carWashId,
         plate,
         categoryId: category.id,
         visitCount: 1,
-        lastVisitAt: new Date(),
+        lastVisitAt: now,
       })
-    }
+      .onConflictDoUpdate({
+        target: [vehicles.carWashId, vehicles.plate],
+        set: {
+          categoryId: category.id,
+          visitCount: sql`${vehicles.visitCount} + 1`,
+          lastVisitAt: now,
+          updatedAt: now,
+        },
+      })
+      .returning({ id: vehicles.id })
 
     await tx.insert(washJobs).values({
       id: washJobId,
       carWashId,
-      vehicleId: vehicleId!,
+      vehicleId: vehicle!.id,
       plate,
       categoryId: category.id,
       categoryName: category.name,
@@ -264,25 +257,26 @@ export async function updatePaymentStatus(input: unknown) {
 
   if (!parsed.success) return fail("Could not update payment status.")
 
-  const [job] = await db
-    .select()
-    .from(washJobs)
-    .where(
-      and(
-        eq(washJobs.id, parsed.data.washJobId),
-        eq(washJobs.carWashId, carWashId)
+  const [[job], [carWash]] = await Promise.all([
+    db
+      .select()
+      .from(washJobs)
+      .where(
+        and(
+          eq(washJobs.id, parsed.data.washJobId),
+          eq(washJobs.carWashId, carWashId)
+        )
       )
-    )
-    .limit(1)
+      .limit(1),
+    db
+      .select({ enabledPaymentMethods: carWashes.enabledPaymentMethods })
+      .from(carWashes)
+      .where(eq(carWashes.id, carWashId))
+      .limit(1),
+  ])
 
   if (!job) return fail("Wash not found.")
   if (job.status === "VOIDED") return fail("Voided washes cannot be updated.")
-
-  const [carWash] = await db
-    .select({ enabledPaymentMethods: carWashes.enabledPaymentMethods })
-    .from(carWashes)
-    .where(eq(carWashes.id, carWashId))
-    .limit(1)
 
   if (
     !isPaymentMethodAllowed(

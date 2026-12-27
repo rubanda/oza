@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useState } from "react"
 import { useRouter } from "next/navigation"
 
 import { Button } from "@workspace/ui/components/button"
@@ -26,7 +26,6 @@ export function SettingsWorkerForm({
   isOwner: boolean
 }) {
   const router = useRouter()
-  const [, startTransition] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [confirmDeactivate, setConfirmDeactivate] = useState(false)
@@ -61,15 +60,9 @@ export function SettingsWorkerForm({
           }
           if (isNew) {
             router.push("/dashboard/settings/workers")
-            startTransition(() => {
-              router.refresh()
-            })
             return
           }
           setMessage("Worker saved.")
-          startTransition(() => {
-            router.refresh()
-          })
         }}
       >
         <div className="grid gap-2">
@@ -190,9 +183,6 @@ export function SettingsWorkerForm({
               return
             }
             router.push("/dashboard/settings/workers")
-            startTransition(() => {
-              router.refresh()
-            })
           }}
         >
           <p className="text-sm text-muted-foreground">

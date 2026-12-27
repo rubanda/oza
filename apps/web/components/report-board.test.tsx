@@ -127,7 +127,7 @@ describe("ReportBoard expenses", () => {
     expect(screen.getAllByText(/500 RWF/).length).toBeGreaterThan(0)
   })
 
-  it("refreshes after logging an expense", async () => {
+  it("does not trigger a duplicate client refresh after logging an expense", async () => {
     const user = userEvent.setup()
     createExpense.mockResolvedValue({ ok: true })
     render(<ReportBoard data={reportData()} />)
@@ -137,7 +137,7 @@ describe("ReportBoard expenses", () => {
     await user.click(screen.getByRole("button", { name: "Save expense" }))
 
     expect(createExpense).toHaveBeenCalled()
-    expect(refresh).toHaveBeenCalled()
+    expect(refresh).not.toHaveBeenCalled()
   })
 
   it("asks for confirmation before deleting an expense", async () => {

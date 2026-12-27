@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useState } from "react"
 import { useRouter } from "next/navigation"
 
 import { Button } from "@workspace/ui/components/button"
@@ -33,7 +33,6 @@ export function SettingsTeamForm({
   isSelf?: boolean
 }) {
   const router = useRouter()
-  const [, startTransition] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -76,9 +75,6 @@ export function SettingsTeamForm({
               return
             }
             router.push("/dashboard/settings/team")
-            startTransition(() => {
-              router.refresh()
-            })
             return
           }
 
@@ -96,9 +92,6 @@ export function SettingsTeamForm({
             return
           }
           setMessage("Team member saved.")
-          startTransition(() => {
-            router.refresh()
-          })
         }}
       >
         <div className="grid gap-2">
@@ -231,9 +224,6 @@ export function SettingsTeamForm({
               return
             }
             router.push("/dashboard/settings/team")
-            startTransition(() => {
-              router.refresh()
-            })
           }}
         >
           <p className="text-sm text-muted-foreground">

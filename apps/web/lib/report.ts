@@ -109,9 +109,17 @@ export function computeReportTotals(
 } {
   const activeJobs = jobs.filter((job) => job.status !== "VOIDED")
   const activeIds = new Set(activeJobs.map((job) => job.id))
-  const activeAssignments = assignments.filter((assignment) =>
-    activeIds.has(assignment.washJobId)
-  )
+  const sharesByJobId = new Map<string, number>()
+  let workerEarnings = 0
+
+  for (const assignment of assignments) {
+    if (!activeIds.has(assignment.washJobId)) continue
+    workerEarnings += assignment.shareAmount
+    sharesByJobId.set(
+      assignment.washJobId,
+      (sharesByJobId.get(assignment.washJobId) ?? 0) + assignment.shareAmount
+    )
+  }
 
   let cash = 0
   let mobileMoney = 0
@@ -121,13 +129,16 @@ export function computeReportTotals(
   let unpaidCounter = 0
   let ownerCut = 0
   let ownerCollected = 0
+  let gross = 0
+  const categoryMap = new Map<string, ReportCategoryTotal>()
 
   for (const job of activeJobs) {
-    const shares = workerShareTotal(job.id, activeAssignments)
+    const shares = sharesByJobId.get(job.id) ?? 0
     const cut = jobOwnerCut(job, shares)
     const collected = jobOwnerCollected(job, shares)
     ownerCut += cut
     ownerCollected += collected
+    gross += job.chargedAmount
 
     const bucket = collectedOwnerBucket(job)
     if (bucket === "cash") cash += collected
@@ -145,20 +156,7 @@ export function computeReportTotals(
     ) {
       unpaidCounter += cut
     }
-  }
 
-  const expenseTotal = expenses.reduce(
-    (sum, expense) => sum + expense.amount,
-    0
-  )
-  const gross = activeJobs.reduce((sum, job) => sum + job.chargedAmount, 0)
-  const workerEarnings = activeAssignments.reduce(
-    (sum, assignment) => sum + assignment.shareAmount,
-    0
-  )
-
-  const categoryMap = new Map<string, ReportCategoryTotal>()
-  for (const job of activeJobs) {
     const current = categoryMap.get(job.categoryName) ?? {
       name: job.categoryName,
       cars: 0,
@@ -168,6 +166,11 @@ export function computeReportTotals(
     current.charged += job.chargedAmount
     categoryMap.set(job.categoryName, current)
   }
+
+  const expenseTotal = expenses.reduce(
+    (sum, expense) => sum + expense.amount,
+    0
+  )
 
   return {
     totals: {

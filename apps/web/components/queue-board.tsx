@@ -1,7 +1,6 @@
 "use client"
 
 import { useMemo, useOptimistic, useState, useTransition } from "react"
-import { useRouter } from "next/navigation"
 
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
@@ -78,7 +77,6 @@ export function QueueBoard({
   outOfService?: { id: string; name: string }[]
   enabledPaymentMethods?: ConfigurablePaymentMethod[]
 }) {
-  const router = useRouter()
   const [filter, setFilter] = useState<Filter>("active")
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -124,7 +122,6 @@ export function QueueBoard({
         setError(result.error ?? "Update failed.")
         return
       }
-      router.refresh()
     })
   }
 

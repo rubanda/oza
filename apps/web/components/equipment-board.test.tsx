@@ -69,7 +69,7 @@ describe("EquipmentBoard", () => {
     expect(screen.getByText("All (2)")).toBeTruthy()
   })
 
-  it("refreshes after adding equipment", async () => {
+  it("does not trigger a duplicate client refresh after adding equipment", async () => {
     const user = userEvent.setup()
     saveEquipment.mockResolvedValue({ ok: true })
     render(<EquipmentBoard items={[pump]} hasAnyEquipment isOwner />)
@@ -79,7 +79,7 @@ describe("EquipmentBoard", () => {
     await user.click(screen.getByRole("button", { name: "Add equipment" }))
 
     expect(saveEquipment).toHaveBeenCalled()
-    expect(refresh).toHaveBeenCalled()
+    expect(refresh).not.toHaveBeenCalled()
   })
 
   it("asks for confirmation before removing equipment", async () => {

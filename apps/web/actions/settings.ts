@@ -14,6 +14,7 @@ import {
 } from "@/lib/constants"
 import { serializeEnabledPaymentMethods } from "@/lib/payment-methods"
 import { createId } from "@/lib/ids"
+import { getCarWash } from "@/lib/queries"
 import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireCarWashSession, requireOwnerSession } from "@/lib/session"
 
@@ -215,26 +216,19 @@ export async function updatePaymentMethods(input: unknown) {
 
 export async function getSettingsData() {
   const { carWashId } = await requireCarWashSession()
-  const [carWash] = await db
-    .select()
-    .from(carWashes)
-    .where(eq(carWashes.id, carWashId))
-    .limit(1)
-
-  const categories = await db
-    .select()
-    .from(vehicleCategories)
-    .where(
-      and(
-        eq(vehicleCategories.carWashId, carWashId),
-        eq(vehicleCategories.isActive, true)
-      )
-    )
-
-  const staff = await db
-    .select()
-    .from(workers)
-    .where(eq(workers.carWashId, carWashId))
+  const [carWash, categories, staff] = await Promise.all([
+    getCarWash(carWashId),
+    db
+      .select()
+      .from(vehicleCategories)
+      .where(
+        and(
+          eq(vehicleCategories.carWashId, carWashId),
+          eq(vehicleCategories.isActive, true)
+        )
+      ),
+    db.select().from(workers).where(eq(workers.carWashId, carWashId)),
+  ])
 
   return { carWash, categories, workers: staff }
 }

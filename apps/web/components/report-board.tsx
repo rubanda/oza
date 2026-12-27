@@ -659,9 +659,6 @@ export function ReportBoard({ data }: { data: ReportData }) {
         onSaved={() => {
           setLogOpen(false)
           setMessage("Expense logged.")
-          startTransition(() => {
-            router.refresh()
-          })
         }}
         onError={setMessage}
       />
@@ -677,9 +674,6 @@ export function ReportBoard({ data }: { data: ReportData }) {
         onDeleted={() => {
           setSelectedExpenseId(null)
           setMessage("Expense deleted.")
-          startTransition(() => {
-            router.refresh()
-          })
         }}
         onError={setMessage}
       />

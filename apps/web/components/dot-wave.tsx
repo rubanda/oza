@@ -25,7 +25,13 @@ export function DotWave({
     ).matches
     let frame = 0
     let raf = 0
-    let running = true
+    let width = 0
+    let height = 0
+    let disposed = false
+    let inView = true
+    let pageVisible = document.visibilityState !== "hidden"
+    let columnXs: number[] = []
+    let columnCenters: number[] = []
 
     function ink() {
       if (tone === "dark") return "255, 255, 255"
@@ -38,16 +44,32 @@ export function DotWave({
     function resize() {
       if (!canvas || !context) return
       const rect = canvas.getBoundingClientRect()
+      width = rect.width
+      height = rect.height
       const ratio = Math.min(window.devicePixelRatio || 1, 2)
-      canvas.width = Math.max(1, Math.floor(rect.width * ratio))
-      canvas.height = Math.max(1, Math.floor(rect.height * ratio))
+      canvas.width = Math.max(1, Math.floor(width * ratio))
+      canvas.height = Math.max(1, Math.floor(height * ratio))
       context.setTransform(ratio, 0, 0, ratio, 0, 0)
     }
 
+    function canAnimate() {
+      return !disposed && !reduceMotion && inView && pageVisible
+    }
+
+    function schedule() {
+      if (raf || !canAnimate()) return
+      raf = window.requestAnimationFrame(draw)
+    }
+
+    function stop() {
+      if (!raf) return
+      window.cancelAnimationFrame(raf)
+      raf = 0
+    }
+
     function draw() {
-      if (!canvas || !context || !running) return
-      const width = canvas.clientWidth
-      const height = canvas.clientHeight
+      raf = 0
+      if (!canvas || !context || disposed) return
       context.clearRect(0, 0, width, height)
 
       const time = frame * 0.016
@@ -57,36 +79,69 @@ export function DotWave({
       const darkSurface =
         tone === "dark" ||
         (tone === "auto" && document.documentElement.classList.contains("dark"))
+      const rowStep = height / (rows + 4)
+      const halfRows = rows / 2
+      const alphaScale = darkSurface ? 0.72 : 0.62
+
+      if (columnXs.length !== columns) {
+        columnXs = new Array(columns)
+        columnCenters = new Array(columns)
+      }
 
       for (let column = 0; column < columns; column += 1) {
         const columnProgress = column / columns
-        const x = columnProgress * width * 1.18 - width * 0.09
+        columnXs[column] = columnProgress * width * 1.18 - width * 0.09
         const crest =
           Math.sin(columnProgress * Math.PI * 1.35 + time * 0.7) * height * 0.28 +
           Math.sin(columnProgress * 7.5 - time) * height * 0.05
-        const center = height * 0.46 + crest - columnProgress * height * 0.08
+        columnCenters[column] = height * 0.46 + crest - columnProgress * height * 0.08
+      }
 
-        for (let row = 0; row < rows; row += 1) {
-          const offset = (row - rows / 2) * (height / (rows + 4))
-          const y = center + offset
+      for (let row = 0; row < rows; row += 1) {
+        const offset = (row - halfRows) * rowStep
+        const edge = 1 - Math.abs(row - halfRows) / halfRows
+        const alpha = 0.18 + edge * alphaScale
+        context.fillStyle = `rgba(${color}, ${alpha})`
+
+        for (let column = 0; column < columns; column += 1) {
+          const y = columnCenters[column]! + offset
           if (y < -2 || y > height + 2) continue
-
-          const edge = 1 - Math.abs(row - rows / 2) / (rows / 2)
-          const alpha = 0.18 + edge * (darkSurface ? 0.72 : 0.62)
-          context.fillStyle = `rgba(${color}, ${alpha})`
-          context.fillRect(x, y, 1.7, 1.7)
+          context.fillRect(columnXs[column]!, y, 1.7, 1.7)
         }
       }
 
-      if (!reduceMotion) {
+      if (canAnimate()) {
         frame += 1
-        raf = window.requestAnimationFrame(draw)
+        schedule()
       }
     }
+
+    function onVisibilityChange() {
+      pageVisible = document.visibilityState !== "hidden"
+      if (canAnimate()) {
+        schedule()
+      } else {
+        stop()
+      }
+    }
+
+    const intersectionObserver =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver((entries) => {
+            inView = entries.some((entry) => entry.isIntersecting)
+            if (canAnimate()) {
+              schedule()
+            } else {
+              stop()
+            }
+          })
+        : null
+    intersectionObserver?.observe(canvas)
 
     resize()
     draw()
     window.addEventListener("resize", resize)
+    document.addEventListener("visibilitychange", onVisibilityChange)
 
     const observer =
       tone === "auto"
@@ -100,9 +155,11 @@ export function DotWave({
     })
 
     return () => {
-      running = false
-      window.cancelAnimationFrame(raf)
+      disposed = true
+      stop()
       window.removeEventListener("resize", resize)
+      document.removeEventListener("visibilitychange", onVisibilityChange)
+      intersectionObserver?.disconnect()
       observer?.disconnect()
     }
   }, [tone])
