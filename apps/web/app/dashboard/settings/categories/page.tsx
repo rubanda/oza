@@ -16,7 +16,7 @@ export default async function SettingsCategoriesPage() {
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <SettingsBack href="/dashboard/settings" label="Settings" />
       <PageHeader
-        label="Settings"
+        label="Company"
         title="Wash services"
         description="Vehicle types, prices, and cuts used when logging a wash."
       />

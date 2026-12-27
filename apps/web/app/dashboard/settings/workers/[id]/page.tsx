@@ -22,7 +22,7 @@ export default async function EditWorkerPage({
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <SettingsBack href="/dashboard/settings/workers" label="Workers" />
       <PageHeader
-        label="Settings"
+        label="Company"
         title={worker.name}
         description="Update details, commission, and active status."
       />

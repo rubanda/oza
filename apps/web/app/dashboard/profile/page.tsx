@@ -10,7 +10,7 @@ export default async function ProfilePage() {
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <SettingsBack href="/dashboard/settings" label="Settings" />
       <PageHeader
-        label="Account"
+        label="Profile"
         title="Profile"
         description="Update your name, photo, and password."
       />

@@ -15,9 +15,9 @@ export default async function SettingsWorkersPage() {
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <SettingsBack href="/dashboard/settings" label="Settings" />
       <PageHeader
-        label="Settings"
+        label="Company"
         title="Workers"
-        description="Add people to the crew and set how they earn."
+        description="Wash crew who earn from jobs. They do not sign in."
       />
       <SettingsGroup>
         {data.workers.map((worker) => (

@@ -15,6 +15,13 @@
       "when": 1798258793798,
       "tag": "0001_legacy_owner_cut_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798396061132,
+      "tag": "0002_team_member_active",
+      "breakpoints": true
     }
   ]
 }

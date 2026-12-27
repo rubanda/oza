@@ -16,7 +16,9 @@ Oza is a mobile-first car wash management system for Rwanda. Follow these rules 
 - Every business row belongs to a car wash. Queries and mutations must be scoped by `carWashId` from the authenticated session.
 - Never trust a client-supplied `carWashId`.
 - Roles: `OWNER` and `MANAGER`.
-- Destructive actions are **OWNER-only**: voiding a wash, deleting categories, deleting workers, adding or removing equipment, and editing car wash settings.
+- A car wash company is separate from a user profile. Profile settings belong to the signed-in person. Company settings belong to the car wash.
+- Team members are login users on that car wash. The owner adds them from Company settings → Team. They are managers, distinct from wash workers who do not sign in.
+- Destructive actions are **OWNER-only**: voiding a wash, deleting categories, deleting workers, adding or removing equipment, adding or removing team members, and editing car wash settings.
 - Managers can log washes, update queue/payment status, settle workers, log expenses, update equipment status and readings, and view operational reports.
 - Net owner profit is visible to **OWNER** only.
 

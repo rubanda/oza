@@ -10,7 +10,7 @@ export default async function SettingsAppearancePage() {
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <SettingsBack href="/dashboard/settings" label="Settings" />
       <PageHeader
-        label="Settings"
+        label="Profile"
         title="Appearance"
         description="Use light mode, dark mode, or follow this device."
       />

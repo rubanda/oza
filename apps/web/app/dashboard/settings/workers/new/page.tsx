@@ -10,7 +10,7 @@ export default async function NewWorkerPage() {
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <SettingsBack href="/dashboard/settings/workers" label="Workers" />
       <PageHeader
-        label="Settings"
+        label="Company"
         title="Add worker"
         description="Name, phone, and how this person is paid."
       />

@@ -22,7 +22,7 @@ export default async function EditCategoryPage({
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <SettingsBack href="/dashboard/settings/categories" label="Wash services" />
       <PageHeader
-        label="Settings"
+        label="Company"
         title={category.name}
         description="Update the wash price, owner cut, and worker share."
       />

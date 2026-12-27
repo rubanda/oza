@@ -85,6 +85,7 @@ export const user = pgTable(
       .notNull()
       .defaultNow(),
     role: userRoleEnum("role").notNull().default("OWNER"),
+    isActive: boolean("is_active").notNull().default(true),
     carWashId: text("car_wash_id").references(() => carWashes.id, {
       onDelete: "set null",
     }),
