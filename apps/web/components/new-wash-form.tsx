@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Check, ChevronRight } from "lucide-react"
 import { toast } from "sonner"
@@ -8,7 +8,7 @@ import { toast } from "sonner"
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 
-import { createWashJob, searchVehiclesByPlate } from "@/actions/wash-jobs"
+import { createWashJob } from "@/actions/wash-jobs"
 import { BottomSheet } from "@/components/bottom-sheet"
 import { EquipmentAlert } from "@/components/equipment-alert"
 import { Input, Label } from "@/components/ui/field"
@@ -37,6 +37,7 @@ import { washServiceSummary } from "@/lib/wash"
 
 const QUICK_CATEGORY_LIMIT = 3
 const QUICK_WORKER_LIMIT = 4
+const PLATE_LOOKUP_DEBOUNCE_MS = 250
 
 type Category = {
   id: string
@@ -165,6 +166,7 @@ export function NewWashForm({
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const [lookingUpPlate, setLookingUpPlate] = useState(false)
   const [sheet, setSheet] = useState<
     "sizes" | "workers" | "pricing" | "payment" | null
   >(null)
@@ -183,25 +185,64 @@ export function NewWashForm({
   const plateReady = normalizePlate(plate).length >= 3
   const allowsSimonize = Boolean(category?.allowsSimonize)
   const effectiveSimonize = Boolean(simonize && allowsSimonize)
+  const applyVehicleRef = useRef<(hit: VehicleHit) => void>(() => undefined)
 
   useEffect(() => {
     const query = normalizePlate(plate)
     if (query.length < 2 || visitCount !== null) {
       setHits([])
+      setLookingUpPlate(false)
+      return
+    }
+
+    const localExact = recentVehicles.find(
+      (vehicle) => normalizePlate(vehicle.plate) === query
+    )
+    if (localExact) {
+      applyVehicleRef.current(localExact)
+      setLookingUpPlate(false)
       return
     }
 
     let cancelled = false
+    const controller = new AbortController()
+    setLookingUpPlate(true)
     const handle = window.setTimeout(async () => {
-      const results = await searchVehiclesByPlate(query)
-      if (!cancelled) setHits(results)
-    }, 180)
+      try {
+        const response = await fetch(
+          `/api/vehicles/search?q=${encodeURIComponent(query)}`,
+          { signal: controller.signal }
+        )
+        if (!response.ok) {
+          if (!cancelled) setHits([])
+          return
+        }
+        const results = (await response.json()) as VehicleHit[]
+        if (cancelled) return
+        const exact = results.find(
+          (hit) => normalizePlate(hit.plate) === query
+        )
+        if (exact) {
+          applyVehicleRef.current(exact)
+          return
+        }
+        setHits(results)
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return
+        }
+        if (!cancelled) setHits([])
+      } finally {
+        if (!cancelled) setLookingUpPlate(false)
+      }
+    }, PLATE_LOOKUP_DEBOUNCE_MS)
 
     return () => {
       cancelled = true
+      controller.abort()
       window.clearTimeout(handle)
     }
-  }, [plate, visitCount])
+  }, [plate, recentVehicles, visitCount])
 
   const servicePricing = useMemo(() => {
     if (!category) {
@@ -352,9 +393,11 @@ export function NewWashForm({
     setPlate(formatPlate(hit.plate))
     setVisitCount(hit.visitCount)
     setHits([])
+    setLookingUpPlate(false)
     const match = categories.find((item) => item.id === hit.categoryId)
     if (match) applyCategory(match)
   }
+  applyVehicleRef.current = applyVehicle
 
   function openPricing() {
     setDraftSettlement(settlementMode)
@@ -447,15 +490,19 @@ export function NewWashForm({
     setCategoryQuery("")
     setWorkerQuery("")
     window.scrollTo({ top: 0, behavior: "smooth" })
+    router.refresh()
+    router.prefetch("/dashboard/queue")
   }
 
-  const startHint = !plateReady
-    ? "Enter a plate number to continue"
-    : workerShareInvalid
-      ? "Worker share cannot be higher than the charged amount"
-      : selectedWorkerIds.length === 0
-        ? "Select a worker to continue"
-        : null
+  const startHint = lookingUpPlate
+    ? "Looking up plate…"
+    : !plateReady
+      ? "Enter a plate number to continue"
+      : workerShareInvalid
+        ? "Worker share cannot be higher than the charged amount"
+        : selectedWorkerIds.length === 0
+          ? "Select a worker to continue"
+          : null
 
   const popularSheetCategories = visibleSheetCategories.filter(
     (item) => item.uses > 0
@@ -521,7 +568,11 @@ export function NewWashForm({
             enterKeyHint="search"
             autoFocus
             className="min-h-14 text-lg tracking-wide"
+            aria-busy={lookingUpPlate}
           />
+          {lookingUpPlate ? (
+            <p className="mt-2 text-sm text-muted-foreground">Looking up plate…</p>
+          ) : null}
           {hits.length > 0 ? (
             <div className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden bg-card dark:bg-secondary">
               {hits.map((hit) => (
@@ -880,6 +931,7 @@ export function NewWashForm({
           className="min-h-12 w-full text-base"
           disabled={
             pending ||
+            lookingUpPlate ||
             workerShareInvalid ||
             selectedWorkerIds.length === 0 ||
             !categoryId ||

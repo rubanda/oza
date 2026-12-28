@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast } from "sonner"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -227,6 +227,40 @@ describe("ReportBoard custom range", () => {
     expect(push).toHaveBeenCalledWith(
       `/dashboard/report?range=custom&from=${from}&to=${to}`
     )
+  })
+
+  it("does not fetch Custom reports for partial or implausible dates", async () => {
+    const from = addKigaliDays(today, -6)
+    render(
+      <ReportBoard
+        data={reportData([], {
+          range: "custom",
+          from,
+          to: today,
+        })}
+      />
+    )
+
+    fireEvent.change(screen.getByLabelText("From"), {
+      target: { value: "0002-12-20" },
+    })
+    fireEvent.change(screen.getByLabelText("From"), {
+      target: { value: "0020-12-20" },
+    })
+
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    expect(push).not.toHaveBeenCalled()
+
+    const nextFrom = addKigaliDays(today, -3)
+    fireEvent.change(screen.getByLabelText("From"), {
+      target: { value: nextFrom },
+    })
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith(
+        `/dashboard/report?range=custom&from=${nextFrom}&to=${today}`
+      )
+    })
   })
 
   it("renders the By service breakdown with Wash, Cleaning, and Simonize", () => {

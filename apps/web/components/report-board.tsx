@@ -25,6 +25,7 @@ import {
   formatKigaliShortWeekday,
   formatKigaliTime,
   formatKigaliWeekdayDate,
+  isReportDateInput,
   kigaliToday,
   resolveReportRange,
   type ReportRange,
@@ -159,6 +160,8 @@ export function ReportBoard({ data }: { data: ReportData }) {
   const [moneyFlowOpen, setMoneyFlowOpen] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [shareLabel, setShareLabel] = useState("Share")
+  const [draftFrom, setDraftFrom] = useState(data.from)
+  const [draftTo, setDraftTo] = useState(data.to)
 
   useEffect(() => {
     function syncFromHistory() {
@@ -197,6 +200,35 @@ export function ReportBoard({ data }: { data: ReportData }) {
     view.range) as ReportRange
   const requestedFrom = requestedKey.split("|")[1] ?? view.from
   const requestedTo = requestedKey.split("|")[2] ?? view.to
+
+  useEffect(() => {
+    setDraftFrom(requestedFrom)
+    setDraftTo(requestedTo)
+  }, [requestedFrom, requestedTo])
+
+  useEffect(() => {
+    if (requestedRange !== "custom") return
+    if (
+      !isReportDateInput(draftFrom, today) ||
+      !isReportDateInput(draftTo, today)
+    ) {
+      return
+    }
+    if (draftFrom === requestedFrom && draftTo === requestedTo) return
+
+    const handle = window.setTimeout(() => {
+      goToCustom(draftFrom, draftTo)
+    }, 350)
+    return () => window.clearTimeout(handle)
+  }, [
+    draftFrom,
+    draftTo,
+    requestedFrom,
+    requestedRange,
+    requestedTo,
+    today,
+  ])
+
   const isSingleDay = view.from === view.to
   const periodLabel = isSingleDay
     ? formatKigaliWeekdayDate(view.from)
@@ -425,8 +457,8 @@ export function ReportBoard({ data }: { data: ReportData }) {
               id="from"
               type="date"
               max={today}
-              value={requestedFrom}
-              onChange={(event) => goToCustom(event.target.value, requestedTo)}
+              value={draftFrom}
+              onChange={(event) => setDraftFrom(event.target.value)}
             />
           </div>
           <div className="grid gap-2">
@@ -435,10 +467,8 @@ export function ReportBoard({ data }: { data: ReportData }) {
               id="to"
               type="date"
               max={today}
-              value={requestedTo}
-              onChange={(event) =>
-                goToCustom(requestedFrom, event.target.value)
-              }
+              value={draftTo}
+              onChange={(event) => setDraftTo(event.target.value)}
             />
           </div>
         </div>
