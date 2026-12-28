@@ -114,6 +114,16 @@ export function isKigaliDate(value: string | undefined | null): value is string 
   )
 }
 
+export function isReportDateInput(
+  value: string | undefined | null,
+  today = kigaliToday()
+): value is string {
+  if (!isKigaliDate(value)) return false
+  const year = Number(value.slice(0, 4))
+  if (year < 2000) return false
+  return value <= today
+}
+
 export function addKigaliDays(date: string, days: number) {
   const { year, month, day } = kigaliDateParts(date)
   const utc = new Date(Date.UTC(year, month - 1, day + days))
