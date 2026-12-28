@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Eye, EyeOff } from "lucide-react"
 
+import { statusBadgeClass, type StatusTone } from "@workspace/ui/lib/status"
 import { cn } from "@workspace/ui/lib/utils"
 
 export function Label({
@@ -111,7 +112,9 @@ export function Badge({
   className,
   tone = "muted",
   ...props
-}: React.ComponentProps<"span"> & { tone?: "muted" | "accent" | "strong" }) {
+}: React.ComponentProps<"span"> & {
+  tone?: "muted" | "accent" | "strong" | StatusTone
+}) {
   return (
     <span
       className={cn(
@@ -119,6 +122,12 @@ export function Badge({
         tone === "accent" && "bg-primary text-primary-foreground",
         tone === "strong" && "bg-foreground text-background",
         tone === "muted" && "bg-secondary text-secondary-foreground",
+        (tone === "warning" ||
+          tone === "progress" ||
+          tone === "positive" ||
+          tone === "danger" ||
+          tone === "neutral") &&
+          statusBadgeClass(tone),
         className
       )}
       {...props}

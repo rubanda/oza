@@ -25,6 +25,11 @@ import {
   parseEquipmentReading,
   readingToInputValue,
 } from "@/lib/equipment"
+import {
+  equipmentStatusTone,
+  statusBadgeClass,
+  statusTextClass,
+} from "@/lib/status"
 
 type EquipmentHistoryEvent = {
   id: string
@@ -138,7 +143,11 @@ export function EquipmentBoard({
         }
       />
 
-      {message ? <p className="text-sm">{message}</p> : null}
+      {message ? (
+        <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
+          {message}
+        </p>
+      ) : null}
 
       <div className="grid gap-2">
         <Label htmlFor="equipment-search">Search equipment</Label>
@@ -227,10 +236,8 @@ export function EquipmentBoard({
               <span className="flex shrink-0 items-center gap-2">
                 <span
                   className={cn(
-                    "text-sm",
-                    item.status === "OUT_OF_SERVICE"
-                      ? "font-medium"
-                      : "text-muted-foreground"
+                    "inline-flex items-center px-2 py-0.5 text-xs font-medium",
+                    statusBadgeClass(equipmentStatusTone(item.status))
                   )}
                 >
                   {EQUIPMENT_STATUS_LABELS[item.status]}
@@ -341,7 +348,10 @@ function EquipmentOpsForm({
             className={cn(
               "min-h-12 px-3 text-sm font-medium",
               status === value
-                ? "bg-card text-foreground dark:bg-secondary"
+                ? cn(
+                    "bg-card dark:bg-secondary",
+                    statusTextClass(equipmentStatusTone(value))
+                  )
                 : "text-muted-foreground"
             )}
           >
@@ -397,7 +407,13 @@ function EquipmentOpsForm({
                 )}
               >
                 <p className="text-sm font-medium">
-                  {EQUIPMENT_STATUS_LABELS[event.status]}
+                  <span
+                    className={statusTextClass(
+                      equipmentStatusTone(event.status)
+                    )}
+                  >
+                    {EQUIPMENT_STATUS_LABELS[event.status]}
+                  </span>
                   {event.note ? ` · ${event.note}` : ""}
                 </p>
                 <p className="mt-0.5 text-sm text-muted-foreground">
@@ -418,7 +434,7 @@ function EquipmentOpsForm({
       </div>
 
       {error ? (
-        <p className="text-sm" role="alert">
+        <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
           {error}
         </p>
       ) : null}
@@ -587,7 +603,7 @@ function EquipmentEditForm({
           aria-invalid={Boolean(nameError)}
         />
         {nameError ? (
-          <p className="text-sm" role="alert">
+          <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
             {nameError}
           </p>
         ) : null}
@@ -607,7 +623,7 @@ function EquipmentEditForm({
       <Button
         type="button"
         variant="secondary"
-        className="min-h-12"
+        className={cn("min-h-12", statusTextClass("danger"))}
         disabled={pending}
         onClick={() => setConfirmRemove(true)}
       >
@@ -686,7 +702,7 @@ function EquipmentAddForm({
           aria-invalid={Boolean(nameError)}
         />
         {nameError ? (
-          <p className="text-sm" role="alert">
+          <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
             {nameError}
           </p>
         ) : null}

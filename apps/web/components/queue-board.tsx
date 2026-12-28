@@ -23,6 +23,12 @@ import {
 } from "@/lib/payment-methods"
 import { formatPlate } from "@/lib/plate"
 import {
+  statusBadgeClass,
+  statusTextClass,
+  washPaymentTone,
+  washStatusTone,
+} from "@/lib/status"
+import {
   fullWorkerNames,
   isStaleWash,
   isWashRemitted,
@@ -192,14 +198,18 @@ export function QueueBoard({
         <p className="text-sm text-muted-foreground">{FILTER_HELP[filter]}</p>
       </div>
 
-      {error ? <p className="text-sm">{error}</p> : null}
+      {error ? (
+        <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
+          {error}
+        </p>
+      ) : null}
 
       {visible.length === 0 ? (
         <p className="text-sm text-muted-foreground">No washes in this view.</p>
       ) : (
         <div className="overflow-hidden bg-card dark:bg-secondary">
           {visible.map((job, index) => {
-            const unpaid = isUnpaid(job)
+            const paymentTone = washPaymentTone(job)
             const stale = isStaleWash(job)
             return (
               <div
@@ -224,7 +234,12 @@ export function QueueBoard({
                       {elapsedLabel(job.startedAt)}
                     </span>
                     {stale ? (
-                      <span className="mt-1 inline-flex min-h-6 items-center bg-primary px-2 text-xs font-medium text-primary-foreground">
+                      <span
+                        className={cn(
+                          "mt-1 inline-flex min-h-6 items-center px-2 text-xs font-medium",
+                          statusBadgeClass("warning")
+                        )}
+                      >
                         {staleWashLabel(job)}
                       </span>
                     ) : null}
@@ -235,10 +250,8 @@ export function QueueBoard({
                     </span>
                     <span
                       className={cn(
-                        "mt-0.5 block text-sm",
-                        unpaid && job.status !== "VOIDED"
-                          ? "font-medium text-[#c2410c] dark:text-amber-400"
-                          : "text-muted-foreground"
+                        "mt-0.5 block text-sm font-medium",
+                        statusTextClass(paymentTone)
                       )}
                     >
                       {washPaymentLine(job)}
@@ -369,7 +382,10 @@ function WashDetailSheet({
             {isOwner && job.status !== "VOIDED" ? (
               <button
                 type="button"
-                className="min-h-12 w-full text-sm font-medium text-[#b42318] dark:text-red-400"
+                className={cn(
+                  "min-h-12 w-full text-sm font-medium",
+                  statusTextClass("danger")
+                )}
                 onClick={() => setConfirmVoid(true)}
               >
                 Void wash
@@ -391,7 +407,12 @@ function WashDetailSheet({
                 {fullWorkerNames(job.workers)} · {elapsedLabel(job.startedAt)}
               </p>
               {isStaleWash(job) ? (
-                <p className="mt-2 text-sm font-medium">
+                <p
+                  className={cn(
+                    "mt-2 text-sm font-medium",
+                    statusTextClass("warning")
+                  )}
+                >
                   {staleWashLabel(job)} · started {elapsedLabel(job.startedAt)}{" "}
                   ago
                 </p>
@@ -400,9 +421,7 @@ function WashDetailSheet({
             <span
               className={cn(
                 "inline-flex min-h-7 items-center px-2.5 text-xs font-medium",
-                job.status === "IN_PROGRESS"
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-secondary text-secondary-foreground"
+                statusBadgeClass(washStatusTone(job.status))
               )}
             >
               {job.status === "IN_PROGRESS"
@@ -483,7 +502,7 @@ function WashDetailSheet({
               })}
             </div>
             {job.paymentStatus === "CREDIT" ? (
-              <p className="text-sm text-muted-foreground">
+              <p className={cn("text-sm", statusTextClass("warning"))}>
                 This wash is marked as credit.
               </p>
             ) : null}
@@ -493,7 +512,12 @@ function WashDetailSheet({
             <div className="flex items-center justify-between gap-3 bg-muted px-3 py-3">
               <div>
                 <p className="font-medium">Owner&apos;s cut</p>
-                <p className="text-sm text-muted-foreground">
+                <p
+                  className={cn(
+                    "text-sm font-medium",
+                    statusTextClass(remitted ? "positive" : "warning")
+                  )}
+                >
                   {remitted ? "Remitted" : "Not remitted"} ·{" "}
                   {formatRwf(job.ownerExpectedCut)}
                 </p>
@@ -586,7 +610,12 @@ function WashDetailSheet({
         }}
       >
         {voidWarnings.length > 0 ? (
-          <div className="grid gap-1 bg-muted px-3 py-3 text-sm">
+          <div
+            className={cn(
+              "grid gap-1 bg-muted px-3 py-3 text-sm",
+              statusTextClass("warning")
+            )}
+          >
             {voidWarnings.map((warning) => (
               <p key={warning}>{warning}</p>
             ))}

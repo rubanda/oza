@@ -33,6 +33,7 @@ import {
 } from "@/lib/payment-methods"
 import { formatPlate, normalizePlate } from "@/lib/plate"
 import { calculateWorkerShares } from "@/lib/shares"
+import { statusTextClass } from "@/lib/status"
 import { washServiceSummary } from "@/lib/wash"
 
 const QUICK_CATEGORY_LIMIT = 3
@@ -817,7 +818,10 @@ export function NewWashForm({
                         }}
                       />
                       {workerShareInvalid ? (
-                        <p className="text-sm" role="alert">
+                        <p
+                          className={cn("text-sm", statusTextClass("danger"))}
+                          role="alert"
+                        >
                           Worker share cannot be higher than the charged amount.
                         </p>
                       ) : null}
@@ -1113,7 +1117,7 @@ export function NewWashForm({
             Owner&apos;s cut: {formatRwf(draftOwnerCut)}
           </p>
           {draftSplitInvalid ? (
-            <p className="text-sm" role="alert">
+            <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
               Worker share cannot be higher than the charged amount.
             </p>
           ) : null}

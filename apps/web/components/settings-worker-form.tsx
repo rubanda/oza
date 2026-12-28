@@ -5,10 +5,12 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
+import { cn } from "@workspace/ui/lib/utils"
 
 import { deleteWorker, saveWorker } from "@/actions/settings"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Input, Label, Select } from "@/components/ui/field"
+import { statusTextClass } from "@/lib/status"
 
 type Worker = {
   id: string
@@ -143,7 +145,11 @@ export function SettingsWorkerForm({
             Active
           </label>
         ) : null}
-        {message ? <p className="text-sm">{message}</p> : null}
+        {message ? (
+          <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
+            {message}
+          </p>
+        ) : null}
         {isOwner ? (
           <div className="flex gap-2">
             <Button
@@ -157,7 +163,7 @@ export function SettingsWorkerForm({
               <Button
                 type="button"
                 variant="secondary"
-                className="min-h-12"
+                className={cn("min-h-12", statusTextClass("danger"))}
                 disabled={pending}
                 onClick={() => setConfirmDeactivate(true)}
               >

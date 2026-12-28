@@ -1,6 +1,10 @@
 import Link from "next/link"
 import { AlertTriangle, ChevronRight } from "lucide-react"
 
+import { cn } from "@workspace/ui/lib/utils"
+
+import { statusTextClass } from "@/lib/status"
+
 export function EquipmentAlert({
   items,
 }: {
@@ -16,7 +20,7 @@ export function EquipmentAlert({
       className="flex min-h-12 items-center gap-3 bg-card px-3 py-3 text-sm dark:bg-secondary"
     >
       <AlertTriangle
-        className="size-4 shrink-0 text-[#c2410c] dark:text-amber-400"
+        className={cn("size-4 shrink-0", statusTextClass("danger"))}
         aria-hidden="true"
       />
       <span className="min-w-0 flex-1">

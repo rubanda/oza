@@ -4,6 +4,7 @@ import { useMemo, useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
+import { cn } from "@workspace/ui/lib/utils"
 
 import { updateSimonizePricing } from "@/actions/settings"
 import { Input, Label } from "@/components/ui/field"
@@ -13,6 +14,7 @@ import {
   type SimonizePricing,
 } from "@/lib/category-pricing"
 import { formatRwf } from "@/lib/money"
+import { statusTextClass } from "@/lib/status"
 
 function MoneyField({
   id,
@@ -141,11 +143,15 @@ export function SettingsSimonizeForm({
         </p>
       ) : null}
       {pricingError ? (
-        <p className="text-sm" role="alert">
+        <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
           {pricingError}
         </p>
       ) : null}
-      {message ? <p className="text-sm">{message}</p> : null}
+      {message ? (
+        <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
+          {message}
+        </p>
+      ) : null}
       {isOwner ? (
         <Button
           type="submit"

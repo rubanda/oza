@@ -37,6 +37,7 @@ import type {
   ReportPendingWorker,
   ReportServiceSummary,
 } from "@/lib/report"
+import { statusDotClass, statusTextClass } from "@/lib/status"
 
 type ExpenseType = keyof typeof EXPENSE_LABELS
 
@@ -517,7 +518,13 @@ export function ReportBoard({ data }: { data: ReportData }) {
                 {loading ? (
                   <div className="mt-2 h-8 w-36 animate-pulse bg-muted" />
                 ) : (
-                  <p className="mt-1 text-[1.75rem] leading-8 font-semibold tracking-tight tabular-nums sm:text-2xl">
+                  <p
+                    className={cn(
+                      "mt-1 text-[1.75rem] leading-8 font-semibold tracking-tight tabular-nums sm:text-2xl",
+                      view.totals.netOwnerProfit < 0 &&
+                        statusTextClass("danger")
+                    )}
+                  >
                     {formatRwf(view.totals.netOwnerProfit)}
                   </p>
                 )}
@@ -584,8 +591,16 @@ export function ReportBoard({ data }: { data: ReportData }) {
               className="flex min-h-12 w-full items-center justify-between gap-3 bg-card px-4 py-3 text-left text-sm dark:bg-secondary"
             >
               <span className="inline-flex items-center gap-2">
-                <span className="size-2 shrink-0 bg-foreground" aria-hidden="true" />
-                <span>
+                <span
+                  className={cn(
+                    "size-2 shrink-0",
+                    statusDotClass("warning")
+                  )}
+                  aria-hidden="true"
+                />
+                <span
+                  className={cn("font-medium", statusTextClass("warning"))}
+                >
                   {formatRwf(pendingAmount)} pending
                   {view.pendingWorkers > 0
                     ? ` from ${view.pendingWorkers} ${
@@ -605,8 +620,16 @@ export function ReportBoard({ data }: { data: ReportData }) {
               className="flex min-h-12 items-center justify-between gap-3 bg-card px-4 py-3 text-sm dark:bg-secondary"
             >
               <span className="inline-flex items-center gap-2">
-                <span className="size-2 shrink-0 bg-foreground" aria-hidden="true" />
-                <span>
+                <span
+                  className={cn(
+                    "size-2 shrink-0",
+                    statusDotClass("warning")
+                  )}
+                  aria-hidden="true"
+                />
+                <span
+                  className={cn("font-medium", statusTextClass("warning"))}
+                >
                   {formatRwf(pendingAmount)} pending
                   {view.pendingWorkers > 0
                     ? ` from ${view.pendingWorkers} ${
@@ -623,7 +646,11 @@ export function ReportBoard({ data }: { data: ReportData }) {
           )
         ) : null}
 
-        {message ? <p className="text-sm">{message}</p> : null}
+        {message ? (
+          <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
+            {message}
+          </p>
+        ) : null}
 
         <ReportCarsChart
           dailyCars={dailyCars}
@@ -917,11 +944,17 @@ export function ReportBoard({ data }: { data: ReportData }) {
                   <MoneyRow
                     label="Pending remittances"
                     value={formatRwf(view.totals.pendingRemittances)}
+                    valueClassName={
+                      view.totals.pendingRemittances > 0
+                        ? statusTextClass("warning")
+                        : undefined
+                    }
                   />
                   {view.totals.unpaidCounter > 0 ? (
                     <MoneyRow
                       label="Unpaid at counter"
                       value={formatRwf(view.totals.unpaidCounter)}
+                      valueClassName={statusTextClass("warning")}
                     />
                   ) : null}
                   <MoneyRow
@@ -978,17 +1011,19 @@ function MoneyRow({
   label,
   value,
   indent = false,
+  valueClassName,
 }: {
   label: string
   value: string
   indent?: boolean
+  valueClassName?: string
 }) {
   return (
     <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 first:border-t-0">
       <p className={indent ? "pl-4 text-muted-foreground" : undefined}>
         {label}
       </p>
-      <p className="font-medium">{value}</p>
+      <p className={cn("font-medium", valueClassName)}>{value}</p>
     </div>
   )
 }
@@ -1326,7 +1361,10 @@ function ExpenseDetailSheet({
             type="button"
             disabled={pending}
             onClick={() => setConfirmDelete(true)}
-            className="min-h-12 w-full bg-[#f8d7da] text-sm font-medium text-[#b42318] disabled:opacity-50 dark:bg-red-950 dark:text-red-300"
+            className={cn(
+              "min-h-12 w-full bg-secondary text-sm font-medium hover:bg-secondary/80 disabled:opacity-50",
+              statusTextClass("danger")
+            )}
           >
             Delete expense
           </button>

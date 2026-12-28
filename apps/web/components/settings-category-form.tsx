@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
+import { cn } from "@workspace/ui/lib/utils"
 
 import { deleteCategory, saveCategory } from "@/actions/settings"
 import { ConfirmDialog } from "@/components/confirm-dialog"
@@ -15,6 +16,7 @@ import {
   parseFullCategoryPricing,
 } from "@/lib/category-pricing"
 import { formatRwf } from "@/lib/money"
+import { statusTextClass } from "@/lib/status"
 
 type Category = {
   id: string
@@ -213,7 +215,7 @@ export function SettingsCategoryForm({
             </p>
           ) : null}
           {washPricingError ? (
-            <p className="text-sm" role="alert">
+            <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
               {washPricingError}
             </p>
           ) : null}
@@ -255,7 +257,7 @@ export function SettingsCategoryForm({
             </p>
           ) : null}
           {cleanPricingError ? (
-            <p className="text-sm" role="alert">
+            <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
               {cleanPricingError}
             </p>
           ) : null}
@@ -282,7 +284,11 @@ export function SettingsCategoryForm({
           </label>
         </section>
 
-        {message ? <p className="text-sm">{message}</p> : null}
+        {message ? (
+          <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
+            {message}
+          </p>
+        ) : null}
         {isOwner ? (
           <div className="flex gap-2">
             <Button
@@ -301,7 +307,7 @@ export function SettingsCategoryForm({
               <Button
                 type="button"
                 variant="secondary"
-                className="min-h-12"
+                className={cn("min-h-12", statusTextClass("danger"))}
                 disabled={pending}
                 onClick={() => setConfirmRemove(true)}
               >
