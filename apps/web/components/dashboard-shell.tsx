@@ -33,6 +33,15 @@ import { authClient } from "@/lib/auth-client"
 
 const COLLAPSE_KEY = "oza-sidebar-collapsed"
 const COLLAPSE_EVENT = "oza-sidebar-collapsed"
+const DASHBOARD_PREFETCH_HREFS = [
+  "/dashboard/new",
+  "/dashboard/queue",
+  "/dashboard/workers",
+  "/dashboard/report",
+  "/dashboard/equipment",
+  "/dashboard/settings",
+  "/dashboard/profile",
+] as const
 
 const operations = [
   { href: "/dashboard/queue", label: "Queue", icon: ClipboardList, countKey: "queue" },
@@ -87,6 +96,13 @@ function isTypingTarget(target: EventTarget | null) {
   if (target.isContentEditable) return true
   const tag = target.tagName
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT"
+}
+
+function DashboardLink({
+  prefetch: _prefetch,
+  ...props
+}: React.ComponentProps<typeof Link>) {
+  return <Link {...props} prefetch={false} />
 }
 
 function CountBadge({
@@ -162,7 +178,7 @@ function NavRow({
     : label
 
   return (
-    <Link
+    <DashboardLink
       href={href}
       aria-current={active ? "page" : undefined}
       aria-label={collapsed || count ? accessibleName : undefined}
@@ -201,7 +217,7 @@ function NavRow({
           {countTitle ? `${label} · ${countTitle}` : label}
         </span>
       ) : null}
-    </Link>
+    </DashboardLink>
   )
 }
 
@@ -267,26 +283,26 @@ function SidebarBody({
     <div className="flex h-full min-h-0 flex-col">
       <div className={cn("px-4 pt-5", collapsed && "px-0 pt-4")}>
         {collapsed ? (
-          <Link
+          <DashboardLink
             href="/dashboard/new"
             aria-label="Oza"
             className="mx-auto flex size-9 items-center justify-center rounded-[10px] bg-foreground text-sm font-semibold text-background"
           >
             O
-          </Link>
+          </DashboardLink>
         ) : (
           <div className="px-1">
-            <Link
+            <DashboardLink
               href="/dashboard/new"
               className="text-[1.35rem] leading-none font-semibold tracking-tight text-sidebar-foreground"
             >
               Oza
-            </Link>
+            </DashboardLink>
             <p className="mt-1.5 truncate text-sm text-muted-foreground">{place}</p>
           </div>
         )}
 
-        <Link
+        <DashboardLink
           href="/dashboard/new"
           aria-current={newWashActive ? "page" : undefined}
           aria-label={collapsed ? "New Wash" : undefined}
@@ -321,7 +337,7 @@ function SidebarBody({
               New Wash
             </span>
           ) : null}
-        </Link>
+        </DashboardLink>
       </div>
 
       <nav
@@ -403,7 +419,7 @@ function SidebarBody({
                 collapsed ? "mt-1 flex-col gap-1" : "gap-2"
               )}
             >
-              <Link
+              <DashboardLink
                 href="/dashboard/profile"
                 aria-label="Profile"
                 className={cn(
@@ -422,7 +438,7 @@ function SidebarBody({
                     </p>
                   </div>
                 )}
-              </Link>
+              </DashboardLink>
               <div
                 ref={menuRef}
                 className={cn("relative flex items-center", collapsed && "flex-col")}
@@ -454,14 +470,14 @@ function SidebarBody({
                       : "right-0 bottom-[calc(100%+8px)]"
                   )}
                 >
-                  <Link
+                  <DashboardLink
                     href="/dashboard/profile"
                     role="menuitem"
                     className="flex min-h-9 w-full items-center rounded-[8px] px-2.5 text-left text-sm hover:bg-sidebar-accent"
                     onClick={() => setMenuOpen(false)}
                   >
                     Profile
-                  </Link>
+                  </DashboardLink>
                   <button
                     type="button"
                     role="menuitem"
@@ -521,6 +537,12 @@ export function DashboardShell({
   }, [pathname])
 
   useEffect(() => {
+    for (const href of DASHBOARD_PREFETCH_HREFS) {
+      router.prefetch(href, { kind: "full" })
+    }
+  }, [router])
+
+  useEffect(() => {
     if (!moreOpen) return
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") setMoreOpen(false)
@@ -567,12 +589,12 @@ export function DashboardShell({
             <OzaLogo className="h-6" />
             <div className="flex items-center gap-2">
               <ThemeToggle />
-              <Link
+              <DashboardLink
                 href="/dashboard/settings"
                 className="inline-flex min-h-12 items-center bg-secondary px-3 text-sm font-medium"
               >
                 Settings
-              </Link>
+              </DashboardLink>
               <SignOutButton />
             </div>
           </div>
@@ -613,30 +635,30 @@ export function DashboardShell({
 
       {moreOpen ? (
         <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] z-40 border-t border-border bg-background p-3 md:hidden">
-          <Link
+          <DashboardLink
             href="/dashboard/equipment"
             className="flex min-h-12 items-center gap-3 px-3 text-sm font-medium"
             onClick={() => setMoreOpen(false)}
           >
             <Wrench className="size-5" />
             Equipment
-          </Link>
-          <Link
+          </DashboardLink>
+          <DashboardLink
             href="/dashboard/profile"
             className="flex min-h-12 items-center gap-3 px-3 text-sm font-medium"
             onClick={() => setMoreOpen(false)}
           >
             <UserAvatar name={userName} image={userImage} className="size-5 text-[10px]" />
             Profile
-          </Link>
-          <Link
+          </DashboardLink>
+          <DashboardLink
             href="/dashboard/settings"
             className="flex min-h-12 items-center gap-3 px-3 text-sm font-medium"
             onClick={() => setMoreOpen(false)}
           >
             <Settings className="size-5" />
             Settings
-          </Link>
+          </DashboardLink>
         </div>
       ) : null}
 
@@ -646,7 +668,7 @@ export function DashboardShell({
             const active = pathname.startsWith(tab.href)
             const Icon = tab.icon
             return (
-              <Link
+              <DashboardLink
                 key={tab.href}
                 href={tab.href}
                 aria-current={active ? "page" : undefined}
@@ -659,7 +681,7 @@ export function DashboardShell({
               >
                 <Icon className="size-5" />
                 {tab.label}
-              </Link>
+              </DashboardLink>
             )
           })}
           <button

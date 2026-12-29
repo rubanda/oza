@@ -26,7 +26,10 @@ import {
   parseEnabledPaymentMethods,
 } from "@/lib/payment-methods"
 import { normalizePlate } from "@/lib/plate"
-import { revalidateDashboard } from "@/lib/revalidate-dashboard"
+import {
+  revalidateDashboard,
+  revalidateDashboardAfterWash,
+} from "@/lib/revalidate-dashboard"
 import { requireCarWashSession } from "@/lib/session"
 
 const createWashSchema = z.object({
@@ -195,8 +198,11 @@ export async function createWashJob(input: unknown) {
   })
 
   // Returning immediately after the write keeps Start Wash off the
-  // revalidatePath/refresh path, which would re-render /dashboard/new
+  // refresh/updateTag path, which would re-render /dashboard/new
   // (layout counts + new-wash queries) before the client promise resolves.
+  // Path revalidation still drops stale Queue/Report prefetches so the next
+  // visit shows the wash that was just created.
+  revalidateDashboardAfterWash()
   return ok({ washJobId, plate })
 }
 

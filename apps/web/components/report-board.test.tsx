@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 const refresh = vi.fn()
 const push = vi.fn()
+const prefetch = vi.fn()
 const createExpense = vi.fn()
 const deleteExpense = vi.fn()
 const settleWorker = vi.fn()
@@ -16,6 +17,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({
     refresh,
     push,
+    prefetch,
   }),
 }))
 
