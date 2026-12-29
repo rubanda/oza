@@ -4,15 +4,18 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast } from "sonner"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const refresh = vi.fn()
+const prefetch = vi.fn()
 const createWashJob = vi.fn()
 const quickCreateVehicleCategory = vi.fn()
+const fetchMock = vi.fn()
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     refresh,
+    prefetch,
     push: vi.fn(),
   }),
 }))
@@ -63,14 +66,29 @@ const bigTruck = {
   uses: 2,
 }
 
+beforeEach(() => {
+  fetchMock.mockResolvedValue({
+    ok: true,
+    json: async () => [],
+  })
+  vi.stubGlobal("fetch", fetchMock)
+})
+
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
+async function waitForPlateLookup() {
+  await waitFor(() => {
+    expect(screen.queryByText("Looking up plate…")).toBeNull()
+  })
+}
+
 describe("NewWashForm", () => {
-  it("does not trigger a duplicate client refresh after starting a wash", async () => {
+  it("starts a wash without waiting on a dashboard-wide revalidation", async () => {
     const user = userEvent.setup()
     const toastSuccess = vi.spyOn(toast, "success")
     createWashJob.mockResolvedValue({
@@ -89,11 +107,13 @@ describe("NewWashForm", () => {
     )
 
     await user.type(screen.getByPlaceholderText("RAA 123 A"), "QA4TEST")
+    await waitForPlateLookup()
     await user.click(screen.getByRole("button", { name: /Aline Uwase/ }))
     await user.click(screen.getByRole("button", { name: /Start Wash/ }))
 
     expect(createWashJob).toHaveBeenCalled()
-    expect(refresh).not.toHaveBeenCalled()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(prefetch).toHaveBeenCalledWith("/dashboard/queue")
     expect(screen.getByText("QA4TEST is in the queue.")).toBeTruthy()
     expect(toastSuccess).toHaveBeenCalledWith(
       "QA4TEST added to queue",
@@ -121,6 +141,7 @@ describe("NewWashForm", () => {
     )
 
     await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAB100A")
+    await waitForPlateLookup()
     expect(
       screen.getByRole("button", { name: /Start Wash · 4,000 RWF/ })
     ).toBeTruthy()
@@ -164,6 +185,7 @@ describe("NewWashForm", () => {
     )
 
     await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAC200B")
+    await waitForPlateLookup()
     await user.click(screen.getByRole("switch", { name: /Add Simonize/ }))
 
     expect(
@@ -206,6 +228,7 @@ describe("NewWashForm", () => {
     )
 
     await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAD300C")
+    await waitForPlateLookup()
     await user.click(screen.getByRole("switch", { name: /Add Simonize/ }))
     expect(
       screen.getByRole("button", { name: /Start Wash · 5,000 RWF/ })
@@ -311,6 +334,7 @@ describe("NewWashForm", () => {
     )
 
     await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAE400D")
+    await waitForPlateLookup()
     await user.click(screen.getByRole("button", { name: /More \(4\)/ }))
 
     const dialog = screen.getByRole("dialog", { name: "Vehicle" })
@@ -356,6 +380,7 @@ describe("NewWashForm", () => {
     )
 
     await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAF500E")
+    await waitForPlateLookup()
     await user.click(screen.getByRole("button", { name: /Customize/ }))
 
     const charged = screen.getByLabelText("Charged amount (RWF)")

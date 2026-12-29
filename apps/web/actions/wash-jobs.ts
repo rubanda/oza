@@ -1,6 +1,6 @@
 "use server"
 
-import { and, desc, eq, ilike, inArray, sql } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import { z } from "zod"
 
 import { db } from "@/db"
@@ -50,30 +50,6 @@ const createWashSchema = z.object({
 
 function refreshOps() {
   revalidateDashboard()
-}
-
-export async function searchVehiclesByPlate(query: string) {
-  const { carWashId } = await requireCarWashSession()
-  const plate = normalizePlate(query)
-  if (plate.length < 2) return []
-
-  const rows = await db
-    .select({
-      id: vehicles.id,
-      plate: vehicles.plate,
-      categoryId: vehicles.categoryId,
-      visitCount: vehicles.visitCount,
-      categoryName: vehicleCategories.name,
-    })
-    .from(vehicles)
-    .leftJoin(vehicleCategories, eq(vehicles.categoryId, vehicleCategories.id))
-    .where(
-      and(eq(vehicles.carWashId, carWashId), ilike(vehicles.plate, `${plate}%`))
-    )
-    .orderBy(desc(vehicles.lastVisitAt), desc(vehicles.visitCount))
-    .limit(5)
-
-  return rows
 }
 
 export async function createWashJob(input: unknown) {
@@ -216,7 +192,9 @@ export async function createWashJob(input: unknown) {
     )
   })
 
-  refreshOps()
+  // Returning immediately after the write keeps Start Wash off the
+  // revalidatePath/refresh path, which would re-render /dashboard/new
+  // (layout counts + new-wash queries) before the client promise resolves.
   return ok({ washJobId, plate })
 }
 

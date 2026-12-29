@@ -27,6 +27,12 @@ import {
 } from "@/lib/dates"
 import { formatAmount, formatRwf, parseRwfInput } from "@/lib/money"
 import {
+  statusBadgeClass,
+  statusDotClass,
+  statusTextClass,
+  workerStatusTone,
+} from "@/lib/status"
+import {
   workerDayStatus,
   workerDayStatusLabel,
   workerHasUnsettledBalance,
@@ -229,7 +235,11 @@ export function WorkersBoard({
         ))}
       </div>
 
-      {message ? <p className="text-sm">{message}</p> : null}
+      {message ? (
+        <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
+          {message}
+        </p>
+      ) : null}
 
       {ranked.length === 0 ? (
         <p className="text-sm text-muted-foreground">No workers yet.</p>
@@ -249,6 +259,7 @@ export function WorkersBoard({
             const status = workerDayStatus(row)
             const otherDays = earlierDays(row)
             const unsettled = isWorkerUnsettled(row)
+            const statusTone = workerStatusTone(status, otherDays.length > 0)
             const earlierCollect = earlierCollectAmount(row)
             const earlierSummary = earlierUnsettledSummary(otherDays)
 
@@ -269,9 +280,14 @@ export function WorkersBoard({
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="font-medium">{row.worker.name}</span>
                     {unsettled ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium",
+                          statusBadgeClass("warning")
+                        )}
+                      >
                         <span
-                          className="size-1.5 bg-foreground"
+                          className={cn("size-1.5", statusDotClass("warning"))}
                           aria-hidden="true"
                         />
                         Not settled
@@ -282,7 +298,12 @@ export function WorkersBoard({
                     {workerDetail(row)}
                   </span>
                   {earlierSummary ? (
-                    <span className="mt-0.5 block truncate text-xs text-foreground tabular-nums">
+                    <span
+                      className={cn(
+                        "mt-0.5 block truncate text-xs font-medium tabular-nums",
+                        statusTextClass("warning")
+                      )}
+                    >
                       {earlierSummary}
                     </span>
                   ) : null}
@@ -301,10 +322,24 @@ export function WorkersBoard({
                       Settle
                     </span>
                   ) : otherDays.length > 0 ? (
-                    <span className="border border-border bg-muted px-2.5 py-1 text-sm font-medium text-foreground tabular-nums">
+                    <span
+                      className={cn(
+                        "px-2.5 py-1 text-sm font-medium tabular-nums",
+                        statusBadgeClass("warning")
+                      )}
+                    >
                       {earlierCollect > 0
                         ? `Collect ${formatAmount(earlierCollect)}`
                         : "Not settled"}
+                    </span>
+                  ) : statusTone === "positive" ? (
+                    <span
+                      className={cn(
+                        "inline-flex items-center px-2 py-0.5 text-xs font-medium",
+                        statusBadgeClass("positive")
+                      )}
+                    >
+                      {workerDayStatusLabel(row)}
                     </span>
                   ) : (
                     <span className="text-sm text-muted-foreground">
@@ -455,19 +490,35 @@ function WorkerDetailSheet({
                 {row.cars === 1 ? "car" : "cars"}{" "}
                 {isToday ? "today" : `on ${formatKigaliMonthDay(date)}`}
               </p>
-              <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <div className="mt-2">
                 {unsettled ? (
-                  <>
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium",
+                      statusBadgeClass("warning")
+                    )}
+                  >
                     <span
-                      className="size-1.5 bg-foreground"
+                      className={cn("size-1.5", statusDotClass("warning"))}
                       aria-hidden="true"
                     />
-                    <span className="text-foreground">Not settled</span>
-                  </>
+                    Not settled
+                  </span>
+                ) : workerDayStatus(row) === "settled" ? (
+                  <span
+                    className={cn(
+                      "inline-flex items-center px-2 py-0.5 text-xs font-medium",
+                      statusBadgeClass("positive")
+                    )}
+                  >
+                    {workerDayStatusLabel(row)}
+                  </span>
                 ) : (
-                  workerDayStatusLabel(row)
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {workerDayStatusLabel(row)}
+                  </span>
                 )}
-              </p>
+              </div>
             </div>
             {row.worker.phone ? (
               <a
@@ -493,7 +544,12 @@ function WorkerDetailSheet({
               <p className="text-sm text-muted-foreground">
                 Owner cut to remit
               </p>
-              <p className="font-medium tabular-nums">
+              <p
+                className={cn(
+                  "font-medium tabular-nums",
+                  row.remittanceOwed > 0 && statusTextClass("warning")
+                )}
+              >
                 {formatRwf(row.remittanceOwed)}
               </p>
             </div>
@@ -515,7 +571,12 @@ function WorkerDetailSheet({
 
           {otherDays.length > 0 ? (
             <div className="grid gap-2">
-              <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              <p
+                className={cn(
+                  "text-xs font-medium tracking-wide uppercase",
+                  statusTextClass("warning")
+                )}
+              >
                 Unsettled earlier days
               </p>
               <div className="overflow-hidden bg-muted">

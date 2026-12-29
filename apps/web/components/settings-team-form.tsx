@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
+import { cn } from "@workspace/ui/lib/utils"
 
 import {
   addTeamMember,
@@ -14,6 +15,7 @@ import {
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Input, Label, PasswordInput, Select } from "@/components/ui/field"
 import { passwordLengthError } from "@/lib/password"
+import { statusTextClass } from "@/lib/status"
 import { TEAM_ROLES, teamRoleLabel } from "@/lib/team"
 
 type TeamMember = {
@@ -185,7 +187,11 @@ export function SettingsTeamForm({
             Active
           </label>
         ) : null}
-        {message ? <p className="text-sm">{message}</p> : null}
+        {message ? (
+          <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
+            {message}
+          </p>
+        ) : null}
         {canAdd || canEdit ? (
           <div className="flex gap-2">
             <Button
@@ -199,7 +205,7 @@ export function SettingsTeamForm({
               <Button
                 type="button"
                 variant="secondary"
-                className="min-h-12"
+                className={cn("min-h-12", statusTextClass("danger"))}
                 disabled={pending}
                 onClick={() => setConfirmRemove(true)}
               >

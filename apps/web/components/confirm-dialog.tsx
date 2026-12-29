@@ -6,6 +6,8 @@ import { createPortal } from "react-dom"
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 
+import { statusTextClass } from "@/lib/status"
+
 export function ConfirmDialog({
   open,
   title,
@@ -101,7 +103,8 @@ export function ConfirmDialog({
             disabled={pending}
             onClick={onConfirm}
             className={cn(
-              "min-h-12 bg-[#f8d7da] text-base font-medium text-[#b42318] disabled:opacity-50 dark:bg-red-950 dark:text-red-300"
+              "min-h-12 bg-secondary text-base font-medium hover:bg-secondary/80 disabled:opacity-50",
+              statusTextClass("danger")
             )}
           >
             {pending ? (pendingLabel ?? confirmLabel) : confirmLabel}

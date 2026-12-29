@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   addKigaliDays,
   customRangeBounds,
+  isReportDateInput,
   kigaliDateRangeList,
   kigaliToday,
   kigaliWeekdayIndex,
@@ -68,6 +69,16 @@ describe("resolveReportRange", () => {
     const to = addKigaliDays(today, -2)
 
     expect(customRangeBounds("custom", from, to, today)).toEqual({ from, to })
+  })
+
+  it("accepts only complete plausible report dates", () => {
+    const today = "2026-12-28"
+    expect(isReportDateInput("2026-12-20", today)).toBe(true)
+    expect(isReportDateInput("0002-12-20", today)).toBe(false)
+    expect(isReportDateInput("0020-12-20", today)).toBe(false)
+    expect(isReportDateInput("2026-12-2", today)).toBe(false)
+    expect(isReportDateInput("2026-13-01", today)).toBe(false)
+    expect(isReportDateInput("2026-12-29", today)).toBe(false)
   })
 
   it("keeps explicit Custom bounds and swaps inverted dates", () => {

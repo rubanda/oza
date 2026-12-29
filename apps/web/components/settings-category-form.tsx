@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
+import { cn } from "@workspace/ui/lib/utils"
 
 import { deleteCategory, saveCategory } from "@/actions/settings"
 import { ConfirmDialog } from "@/components/confirm-dialog"
@@ -20,6 +21,7 @@ import {
   findSimilarVehicles,
   type VehicleSizeCategory,
 } from "@/lib/vehicle-catalog"
+import { statusTextClass } from "@/lib/status"
 
 type Category = {
   id: string
@@ -181,19 +183,19 @@ export function SettingsCategoryForm({
           const result = await saveCategory(
             isNew
               ? {
-                  name,
-                  ...(copiedSizeCategory
-                    ? { sizeCategory: copiedSizeCategory }
-                    : {}),
-                  ...pricing.data,
-                  allowsSimonize,
-                }
+                name,
+                ...(copiedSizeCategory
+                  ? { sizeCategory: copiedSizeCategory }
+                  : {}),
+                ...pricing.data,
+                allowsSimonize,
+              }
               : {
-                  id: category.id,
-                  name,
-                  ...pricing.data,
-                  allowsSimonize,
-                }
+                id: category.id,
+                name,
+                ...pricing.data,
+                allowsSimonize,
+              }
           )
           setPending(false)
           if (!result.ok) {
@@ -288,9 +290,9 @@ export function SettingsCategoryForm({
             onChange={setWorkerDefaultShare}
           />
           {!washPricingError &&
-          basePrice &&
-          ownerCutAmount &&
-          workerDefaultShare ? (
+            basePrice &&
+            ownerCutAmount &&
+            workerDefaultShare ? (
             <p className="text-sm text-muted-foreground">
               {formatRwf(Number(ownerCutAmount))} owner cut +{" "}
               {formatRwf(Number(workerDefaultShare))} worker share ={" "}
@@ -298,7 +300,7 @@ export function SettingsCategoryForm({
             </p>
           ) : null}
           {washPricingError ? (
-            <p className="text-sm" role="alert">
+            <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
               {washPricingError}
             </p>
           ) : null}
@@ -330,9 +332,9 @@ export function SettingsCategoryForm({
             onChange={setCleaningWorkerShare}
           />
           {!cleanPricingError &&
-          cleaningPrice &&
-          cleaningOwnerCut &&
-          cleaningWorkerShare ? (
+            cleaningPrice &&
+            cleaningOwnerCut &&
+            cleaningWorkerShare ? (
             <p className="text-sm text-muted-foreground">
               {formatRwf(Number(cleaningOwnerCut))} owner cut +{" "}
               {formatRwf(Number(cleaningWorkerShare))} worker share ={" "}
@@ -340,7 +342,7 @@ export function SettingsCategoryForm({
             </p>
           ) : null}
           {cleanPricingError ? (
-            <p className="text-sm" role="alert">
+            <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
               {cleanPricingError}
             </p>
           ) : null}
@@ -367,7 +369,11 @@ export function SettingsCategoryForm({
           </label>
         </section>
 
-        {message ? <p className="text-sm">{message}</p> : null}
+        {message ? (
+          <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
+            {message}
+          </p>
+        ) : null}
         {isOwner ? (
           <div className="flex gap-2">
             <Button
@@ -386,7 +392,7 @@ export function SettingsCategoryForm({
               <Button
                 type="button"
                 variant="secondary"
-                className="min-h-12"
+                className={cn("min-h-12", statusTextClass("danger"))}
                 disabled={pending}
                 onClick={() => setConfirmRemove(true)}
               >

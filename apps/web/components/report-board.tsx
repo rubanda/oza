@@ -41,6 +41,7 @@ import {
   formatKigaliShortWeekday,
   formatKigaliTime,
   formatKigaliWeekdayDate,
+  isReportDateInput,
   kigaliToday,
   resolveReportRange,
   type ReportRange,
@@ -62,6 +63,7 @@ import {
   shareOrDownloadFile,
   type ReceiptModel,
 } from "@/lib/report-receipt"
+import { statusDotClass, statusTextClass } from "@/lib/status"
 
 type ExpenseType = keyof typeof EXPENSE_LABELS
 
@@ -193,6 +195,9 @@ export function ReportBoard({ data }: { data: ReportData }) {
   )
   const [moneyFlowOpen, setMoneyFlowOpen] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
+  const [shareLabel, setShareLabel] = useState("Share")
+  const [draftFrom, setDraftFrom] = useState(data.from)
+  const [draftTo, setDraftTo] = useState(data.to)
 
   useEffect(() => {
     function syncFromHistory() {
@@ -231,6 +236,35 @@ export function ReportBoard({ data }: { data: ReportData }) {
     view.range) as ReportRange
   const requestedFrom = requestedKey.split("|")[1] ?? view.from
   const requestedTo = requestedKey.split("|")[2] ?? view.to
+
+  useEffect(() => {
+    setDraftFrom(requestedFrom)
+    setDraftTo(requestedTo)
+  }, [requestedFrom, requestedTo])
+
+  useEffect(() => {
+    if (requestedRange !== "custom") return
+    if (
+      !isReportDateInput(draftFrom, today) ||
+      !isReportDateInput(draftTo, today)
+    ) {
+      return
+    }
+    if (draftFrom === requestedFrom && draftTo === requestedTo) return
+
+    const handle = window.setTimeout(() => {
+      goToCustom(draftFrom, draftTo)
+    }, 350)
+    return () => window.clearTimeout(handle)
+  }, [
+    draftFrom,
+    draftTo,
+    requestedFrom,
+    requestedRange,
+    requestedTo,
+    today,
+  ])
+
   const isSingleDay = view.from === view.to
   const periodLabel = isSingleDay
     ? formatKigaliWeekdayDate(view.from)
@@ -238,7 +272,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
 
   const selectedExpense =
     view.expenses.find((expense) => expense.id === selectedExpenseId) ?? null
-    const maxServiceCharged = Math.max(
+  const maxServiceCharged = Math.max(
     0,
     services.wash.charged,
     services.cleaning.charged,
@@ -470,8 +504,8 @@ export function ReportBoard({ data }: { data: ReportData }) {
               id="from"
               type="date"
               max={today}
-              value={requestedFrom}
-              onChange={(event) => goToCustom(event.target.value, requestedTo)}
+              value={draftFrom}
+              onChange={(event) => setDraftFrom(event.target.value)}
             />
           </div>
           <div className="grid gap-2">
@@ -480,10 +514,8 @@ export function ReportBoard({ data }: { data: ReportData }) {
               id="to"
               type="date"
               max={today}
-              value={requestedTo}
-              onChange={(event) =>
-                goToCustom(requestedFrom, event.target.value)
-              }
+              value={draftTo}
+              onChange={(event) => setDraftTo(event.target.value)}
             />
           </div>
         </div>
@@ -532,7 +564,13 @@ export function ReportBoard({ data }: { data: ReportData }) {
                 {loading ? (
                   <div className="mt-2 h-8 w-36 animate-pulse bg-muted" />
                 ) : (
-                  <p className="mt-1 text-[1.75rem] leading-8 font-semibold tracking-tight tabular-nums sm:text-2xl">
+                  <p
+                    className={cn(
+                      "mt-1 text-[1.75rem] leading-8 font-semibold tracking-tight tabular-nums sm:text-2xl",
+                      view.totals.netOwnerProfit < 0 &&
+                      statusTextClass("danger")
+                    )}
+                  >
                     {formatRwf(view.totals.netOwnerProfit)}
                   </p>
                 )}
@@ -599,13 +637,20 @@ export function ReportBoard({ data }: { data: ReportData }) {
               className="flex min-h-12 w-full items-center justify-between gap-3 bg-card px-4 py-3 text-left text-sm dark:bg-secondary"
             >
               <span className="inline-flex items-center gap-2">
-                <span className="size-2 shrink-0 bg-foreground" aria-hidden="true" />
-                <span>
+                <span
+                  className={cn(
+                    "size-2 shrink-0",
+                    statusDotClass("warning")
+                  )}
+                  aria-hidden="true"
+                />
+                <span
+                  className={cn("font-medium", statusTextClass("warning"))}
+                >
                   {formatRwf(pendingAmount)} pending
                   {view.pendingWorkers > 0
-                    ? ` from ${view.pendingWorkers} ${
-                        view.pendingWorkers === 1 ? "worker" : "workers"
-                      }`
+                    ? ` from ${view.pendingWorkers} ${view.pendingWorkers === 1 ? "worker" : "workers"
+                    }`
                     : " remittances"}
                 </span>
               </span>
@@ -620,13 +665,20 @@ export function ReportBoard({ data }: { data: ReportData }) {
               className="flex min-h-12 items-center justify-between gap-3 bg-card px-4 py-3 text-sm dark:bg-secondary"
             >
               <span className="inline-flex items-center gap-2">
-                <span className="size-2 shrink-0 bg-foreground" aria-hidden="true" />
-                <span>
+                <span
+                  className={cn(
+                    "size-2 shrink-0",
+                    statusDotClass("warning")
+                  )}
+                  aria-hidden="true"
+                />
+                <span
+                  className={cn("font-medium", statusTextClass("warning"))}
+                >
                   {formatRwf(pendingAmount)} pending
                   {view.pendingWorkers > 0
-                    ? ` from ${view.pendingWorkers} ${
-                        view.pendingWorkers === 1 ? "worker" : "workers"
-                      }`
+                    ? ` from ${view.pendingWorkers} ${view.pendingWorkers === 1 ? "worker" : "workers"
+                    }`
                     : " remittances"}
                 </span>
               </span>
@@ -638,7 +690,11 @@ export function ReportBoard({ data }: { data: ReportData }) {
           )
         ) : null}
 
-        {message ? <p className="text-sm">{message}</p> : null}
+        {message ? (
+          <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
+            {message}
+          </p>
+        ) : null}
 
         <ReportCarsChart
           dailyCars={dailyCars}
@@ -745,14 +801,13 @@ export function ReportBoard({ data }: { data: ReportData }) {
                       <div
                         className="h-full bg-foreground"
                         style={{
-                          width: `${
-                            maxCharged > 0
+                          width: `${maxCharged > 0
                               ? Math.max(
-                                  8,
-                                  (category.charged / maxCharged) * 100
-                                )
+                                8,
+                                (category.charged / maxCharged) * 100
+                              )
                               : 0
-                          }%`,
+                            }%`,
                         }}
                       />
                     </div>
@@ -822,14 +877,13 @@ export function ReportBoard({ data }: { data: ReportData }) {
                         <div
                           className="h-full bg-foreground"
                           style={{
-                            width: `${
-                              maxServiceCharged > 0
+                            width: `${maxServiceCharged > 0
                                 ? Math.max(
-                                    8,
-                                    (service.amount / maxServiceCharged) * 100
-                                  )
+                                  8,
+                                  (service.amount / maxServiceCharged) * 100
+                                )
                                 : 0
-                            }%`,
+                              }%`,
                           }}
                         />
                       </div>
@@ -934,11 +988,17 @@ export function ReportBoard({ data }: { data: ReportData }) {
                   <MoneyRow
                     label="Pending remittances"
                     value={formatRwf(view.totals.pendingRemittances)}
+                    valueClassName={
+                      view.totals.pendingRemittances > 0
+                        ? statusTextClass("warning")
+                        : undefined
+                    }
                   />
                   {view.totals.unpaidCounter > 0 ? (
                     <MoneyRow
                       label="Unpaid at counter"
                       value={formatRwf(view.totals.unpaidCounter)}
+                      valueClassName={statusTextClass("warning")}
                     />
                   ) : null}
                   <MoneyRow
@@ -998,7 +1058,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
   )
 }
 
-const subscribeNoop = () => () => {}
+const subscribeNoop = () => () => { }
 
 function getCanShareFilesSnapshot() {
   if (
@@ -1237,17 +1297,19 @@ function MoneyRow({
   label,
   value,
   indent = false,
+  valueClassName,
 }: {
   label: string
   value: string
   indent?: boolean
+  valueClassName?: string
 }) {
   return (
     <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 first:border-t-0">
       <p className={indent ? "pl-4 text-muted-foreground" : undefined}>
         {label}
       </p>
-      <p className="font-medium">{value}</p>
+      <p className={cn("font-medium", valueClassName)}>{value}</p>
     </div>
   )
 }
@@ -1605,7 +1667,10 @@ function ExpenseDetailSheet({
             type="button"
             disabled={pending}
             onClick={() => setConfirmDelete(true)}
-            className="min-h-12 w-full bg-[#f8d7da] text-sm font-medium text-[#b42318] disabled:opacity-50 dark:bg-red-950 dark:text-red-300"
+            className={cn(
+              "min-h-12 w-full bg-secondary text-sm font-medium hover:bg-secondary/80 disabled:opacity-50",
+              statusTextClass("danger")
+            )}
           >
             Delete expense
           </button>

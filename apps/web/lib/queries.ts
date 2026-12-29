@@ -205,7 +205,7 @@ export const getDashboardNavCounts = cache(async (carWashId: string) => {
   }
 })
 
-export async function getNewWashPageData(carWashId: string) {
+export const getNewWashPageData = cache(async (carWashId: string) => {
   const ninetyDaysAgo = kigaliDayRange(addKigaliDays(kigaliToday(), -89)).start
   const [
     carWash,
@@ -278,7 +278,11 @@ export async function getNewWashPageData(carWashId: string) {
       .from(washWorkers)
       .innerJoin(washJobs, eq(washWorkers.washJobId, washJobs.id))
       .where(
-        and(eq(washJobs.carWashId, carWashId), ne(washJobs.status, "VOIDED"))
+        and(
+          eq(washJobs.carWashId, carWashId),
+          ne(washJobs.status, "VOIDED"),
+          gte(washJobs.startedAt, ninetyDaysAgo)
+        )
       )
       .orderBy(desc(washJobs.startedAt))
       .limit(24),
@@ -357,7 +361,7 @@ export async function getNewWashPageData(carWashId: string) {
     recentVehicles,
     suggestedWorkerIds: rankedWorkers.slice(0, 4).map((worker) => worker.id),
   }
-}
+})
 
 export async function getQueueJobs(carWashId: string) {
   const { start, end } = kigaliDayRange()
