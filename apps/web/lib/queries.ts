@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache"
 import { cache } from "react"
 import {
   and,
@@ -40,6 +41,7 @@ import {
   computeReportTotals,
   type ReportPendingWorker,
 } from "@/lib/report"
+import { DASHBOARD_CACHE_TAG } from "@/lib/revalidate-dashboard"
 import { isWashRemitted } from "@/lib/wash"
 import {
   workerHasUnsettledBalance,
@@ -55,7 +57,7 @@ export async function getActiveEquipment(carWashId: string) {
 }
 
 export async function getEquipmentBoardData(carWashId: string) {
-  const [items, events] = await Promise.all([
+  const [items, events, anyEquipment] = await Promise.all([
     getActiveEquipment(carWashId),
     db
       .select({
@@ -77,20 +79,14 @@ export async function getEquipmentBoardData(carWashId: string) {
       )
       .orderBy(desc(equipmentEvents.createdAt))
       .limit(300),
+    db
+      .select({ id: equipment.id })
+      .from(equipment)
+      .where(eq(equipment.carWashId, carWashId))
+      .limit(1),
   ])
 
-  const hasAnyEquipment =
-    items.length > 0
-      ? true
-      : Boolean(
-          (
-            await db
-              .select({ id: equipment.id })
-              .from(equipment)
-              .where(eq(equipment.carWashId, carWashId))
-              .limit(1)
-          )[0]
-        )
+  const hasAnyEquipment = items.length > 0 || Boolean(anyEquipment[0])
 
   const eventsByEquipmentId = new Map<
     string,
@@ -171,8 +167,8 @@ export const getCarWash = cache(async (carWashId: string) => {
   return carWash ?? null
 })
 
-export const getDashboardNavCounts = cache(async (carWashId: string) => {
-  const { start, end } = kigaliDayRange()
+async function loadDashboardNavCounts(carWashId: string, day: string) {
+  const { start, end } = kigaliDayRange(day)
   const [row] = await db
     .select({
       queue: sql<number>`(
@@ -203,6 +199,15 @@ export const getDashboardNavCounts = cache(async (carWashId: string) => {
     workers: Number(row?.workers ?? 0),
     equipment: Number(row?.equipment ?? 0),
   }
+}
+
+export const getDashboardNavCounts = cache(async (carWashId: string) => {
+  const day = kigaliToday()
+  return unstable_cache(
+    () => loadDashboardNavCounts(carWashId, day),
+    ["dashboard-nav-counts", carWashId, day],
+    { tags: [DASHBOARD_CACHE_TAG], revalidate: 15 }
+  )()
 })
 
 export const getNewWashPageData = cache(async (carWashId: string) => {

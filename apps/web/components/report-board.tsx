@@ -200,6 +200,19 @@ export function ReportBoard({ data }: { data: ReportData }) {
   const [draftTo, setDraftTo] = useState(data.to)
 
   useEffect(() => {
+    const today = kigaliToday()
+    router.prefetch("/dashboard/report", { kind: "full" })
+    router.prefetch("/dashboard/report?range=1w", { kind: "full" })
+    router.prefetch("/dashboard/report?range=1m", { kind: "full" })
+    router.prefetch("/dashboard/report?range=3m", { kind: "full" })
+    const custom = customRangeBounds("today", today, today, today)
+    router.prefetch(
+      `/dashboard/report?range=custom&from=${custom.from}&to=${custom.to}`,
+      { kind: "full" }
+    )
+  }, [router])
+
+  useEffect(() => {
     function syncFromHistory() {
       const params = new URLSearchParams(window.location.search)
       const resolved = resolveReportRange({

@@ -9,6 +9,9 @@ const ownerId = "test-team-owner"
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
   refresh: vi.fn(),
+  updateTag: vi.fn(),
+  revalidateTag: vi.fn(),
+  unstable_cache: (fn: () => unknown) => fn,
 }))
 
 vi.mock("@/lib/session", () => ({
