@@ -14,11 +14,21 @@ import {
   cleaningPricingError,
   parseFullCategoryPricing,
 } from "@/lib/category-pricing"
-import { formatRwf } from "@/lib/money"
+import { formatAmount, formatRwf } from "@/lib/money"
+import {
+  VEHICLE_SIZE_LABELS,
+  findSimilarVehicles,
+  type VehicleSizeCategory,
+} from "@/lib/vehicle-catalog"
 
 type Category = {
   id: string
   name: string
+  make?: string
+  model?: string
+  sizeCategory?: VehicleSizeCategory | null
+  typicalCapacityOrBody?: string
+  vehicleType?: string
   basePrice: number
   ownerCutAmount: number
   workerDefaultShare: number
@@ -67,14 +77,18 @@ function MoneyField({
 
 export function SettingsCategoryForm({
   category,
+  existingCategories = [],
   isOwner,
 }: {
   category?: Category
+  existingCategories?: Category[]
   isOwner: boolean
 }) {
   const router = useRouter()
   const [message, setMessage] = useState<string | null>(null)
   const [name, setName] = useState(category?.name ?? "")
+  const [copiedSizeCategory, setCopiedSizeCategory] =
+    useState<VehicleSizeCategory | null>(null)
   const [basePrice, setBasePrice] = useState(
     category ? String(category.basePrice) : ""
   )
@@ -99,6 +113,23 @@ export function SettingsCategoryForm({
   const [pending, setPending] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const isNew = !category
+
+  const similarVehicles = useMemo(() => {
+    if (!isNew || existingCategories.length === 0) return []
+    return findSimilarVehicles(existingCategories, name, 4)
+  }, [isNew, existingCategories, name])
+
+  function applySimilarPricing(item: Category) {
+    setBasePrice(String(item.basePrice))
+    setOwnerCutAmount(String(item.ownerCutAmount))
+    setWorkerDefaultShare(String(item.workerDefaultShare))
+    setCleaningPrice(String(item.cleaningPrice))
+    setCleaningOwnerCut(String(item.cleaningOwnerCut))
+    setCleaningWorkerShare(String(item.cleaningWorkerShare))
+    setAllowsSimonize(item.allowsSimonize)
+    setCopiedSizeCategory(item.sizeCategory ?? null)
+    setMessage(null)
+  }
 
   const washPricingError = useMemo(() => {
     if (!basePrice && !ownerCutAmount && !workerDefaultShare) return null
@@ -147,12 +178,23 @@ export function SettingsCategoryForm({
             return
           }
           setPending(true)
-          const result = await saveCategory({
-            id: category?.id,
-            name,
-            ...pricing.data,
-            allowsSimonize,
-          })
+          const result = await saveCategory(
+            isNew
+              ? {
+                  name,
+                  ...(copiedSizeCategory
+                    ? { sizeCategory: copiedSizeCategory }
+                    : {}),
+                  ...pricing.data,
+                  allowsSimonize,
+                }
+              : {
+                  id: category.id,
+                  name,
+                  ...pricing.data,
+                  allowsSimonize,
+                }
+          )
           setPending(false)
           if (!result.ok) {
             setMessage(result.error)
@@ -174,10 +216,50 @@ export function SettingsCategoryForm({
             id="name"
             name="name"
             value={name}
+            placeholder="Make and model, e.g. Toyota Fortuner"
             required
             disabled={!isOwner}
             onChange={(event) => setName(event.target.value)}
           />
+          {similarVehicles.length > 0 ? (
+            <div className="mt-1 flex flex-col gap-px bg-background">
+              <div className="bg-muted px-3 py-2">
+                <p className="text-xs font-medium tracking-[0.06em] text-muted-foreground uppercase">
+                  Similar vehicles
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Use a similar vehicle&apos;s prices as a starting point.
+                </p>
+              </div>
+              {similarVehicles.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex min-h-14 items-center justify-between gap-3 bg-card px-3 py-2 dark:bg-secondary"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{item.name}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {item.sizeCategory
+                        ? `${VEHICLE_SIZE_LABELS[item.sizeCategory]} · `
+                        : ""}
+                      Clean {formatAmount(item.cleaningPrice)} · Wash{" "}
+                      {formatAmount(item.basePrice)}
+                      {item.allowsSimonize ? "" : " · No Simonize"}
+                    </p>
+                  </div>
+                  {isOwner ? (
+                    <button
+                      type="button"
+                      onClick={() => applySimilarPricing(item)}
+                      className="min-h-10 shrink-0 border border-border bg-background px-3 text-xs font-medium hover:bg-muted"
+                    >
+                      Use prices
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         <section className="grid gap-3">
@@ -205,7 +287,10 @@ export function SettingsCategoryForm({
             disabled={!isOwner}
             onChange={setWorkerDefaultShare}
           />
-          {!washPricingError && basePrice && ownerCutAmount && workerDefaultShare ? (
+          {!washPricingError &&
+          basePrice &&
+          ownerCutAmount &&
+          workerDefaultShare ? (
             <p className="text-sm text-muted-foreground">
               {formatRwf(Number(ownerCutAmount))} owner cut +{" "}
               {formatRwf(Number(workerDefaultShare))} worker share ={" "}

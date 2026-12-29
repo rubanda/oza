@@ -29,6 +29,20 @@
       "when": 1798500000000,
       "tag": "0003_wash_service_options",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798600000000,
+      "tag": "0004_vehicle_catalog_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798700000000,
+      "tag": "0005_expense_custom_name",
+      "breakpoints": true
     }
   ]
 }

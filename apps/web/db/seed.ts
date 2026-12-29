@@ -1,6 +1,6 @@
 import "dotenv/config"
 
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 
 import { db } from "./index"
 import {
@@ -11,12 +11,74 @@ import {
   workers,
 } from "./schema"
 import { auth } from "../lib/auth"
-import { DEFAULT_CATEGORIES } from "../lib/constants"
 import { defaultEquipmentRows } from "../lib/equipment"
 import { createId } from "../lib/ids"
+import {
+  defaultVehicleCategoryRows,
+  type TierPricing,
+  type VehicleSizeCategory,
+} from "../lib/vehicle-catalog"
 
 const OWNER_EMAIL = "owner@oza.rw"
 const OWNER_PASSWORD = "OzaPilot2026!"
+
+const GENERIC_TIER_BY_NAME: Record<string, VehicleSizeCategory> = {
+  "small car": "SMALL",
+  suv: "MIDDLE",
+  "big truck": "BIG",
+}
+
+async function seedVehicleCatalogForCarWash(carWashId: string) {
+  const existingCategories = await db
+    .select({
+      name: vehicleCategories.name,
+      basePrice: vehicleCategories.basePrice,
+      ownerCutAmount: vehicleCategories.ownerCutAmount,
+      workerDefaultShare: vehicleCategories.workerDefaultShare,
+      cleaningPrice: vehicleCategories.cleaningPrice,
+      cleaningOwnerCut: vehicleCategories.cleaningOwnerCut,
+      cleaningWorkerShare: vehicleCategories.cleaningWorkerShare,
+      allowsSimonize: vehicleCategories.allowsSimonize,
+    })
+    .from(vehicleCategories)
+    .where(
+      and(
+        eq(vehicleCategories.carWashId, carWashId),
+        eq(vehicleCategories.isActive, true)
+      )
+    )
+
+  const overrides: Partial<Record<VehicleSizeCategory, TierPricing>> = {}
+  for (const row of existingCategories) {
+    const size = GENERIC_TIER_BY_NAME[row.name.trim().toLowerCase()]
+    if (size) {
+      overrides[size] = {
+        basePrice: row.basePrice,
+        ownerCutAmount: row.ownerCutAmount,
+        workerDefaultShare: row.workerDefaultShare,
+        cleaningPrice: row.cleaningPrice,
+        cleaningOwnerCut: row.cleaningOwnerCut,
+        cleaningWorkerShare: row.cleaningWorkerShare,
+        allowsSimonize: row.allowsSimonize,
+      }
+    }
+  }
+
+  await db
+    .insert(vehicleCategories)
+    .values(defaultVehicleCategoryRows(carWashId, overrides))
+    .onConflictDoNothing({
+      target: [vehicleCategories.carWashId, vehicleCategories.name],
+    })
+}
+
+async function seedVehicleCatalogForExistingCarWashes() {
+  const allCarWashes = await db.select({ id: carWashes.id }).from(carWashes)
+  for (const row of allCarWashes) {
+    await seedVehicleCatalogForCarWash(row.id)
+  }
+  return allCarWashes.length
+}
 
 async function seed() {
   const existing = await db.query.user.findFirst({
@@ -24,7 +86,10 @@ async function seed() {
   })
 
   if (existing) {
-    console.log("Seed already applied. Owner login: owner@oza.rw")
+    const count = await seedVehicleCatalogForExistingCarWashes()
+    console.log(
+      `Seed already applied. Ensured vehicle catalog for ${count} car wash${count === 1 ? "" : "es"}. Owner login: ${OWNER_EMAIL}`
+    )
     return
   }
 
@@ -84,13 +149,7 @@ async function seed() {
     },
   ])
 
-  await db.insert(vehicleCategories).values(
-    DEFAULT_CATEGORIES.map((category) => ({
-      id: createId(),
-      carWashId,
-      ...category,
-    }))
-  )
+  await seedVehicleCatalogForCarWash(carWashId)
 
   await db.insert(equipment).values(defaultEquipmentRows(carWashId))
 

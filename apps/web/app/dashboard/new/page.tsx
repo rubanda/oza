@@ -24,6 +24,11 @@ export default async function NewWashPage() {
       categories={data.categories.map((category) => ({
         id: category.id,
         name: category.name,
+        make: category.make,
+        model: category.model,
+        sizeCategory: category.sizeCategory,
+        typicalCapacityOrBody: category.typicalCapacityOrBody,
+        vehicleType: category.vehicleType,
         basePrice: category.basePrice,
         ownerCutAmount: category.ownerCutAmount,
         workerDefaultShare: category.workerDefaultShare,

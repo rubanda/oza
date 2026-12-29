@@ -1,6 +1,8 @@
 import Link from "next/link"
 import type { Metadata } from "next"
 
+import { OzaReportDemo } from "@workspace/ui/components/ozaComponentDemo"
+
 import { DotWave } from "@/components/dot-wave"
 import { MarketingHeader } from "@/components/marketing-header"
 import { OzaLogo } from "@/components/oza-logo"
@@ -126,20 +128,21 @@ export default function MarketingPage() {
       <MarketingHeader />
 
       <main className="pt-16">
-        <section className="mx-auto max-w-7xl px-4 pt-16 sm:px-6 sm:pt-20">
-          <p className="text-sm text-black/70">Built for the wash floor</p>
-          <h1 className="mt-3 max-w-3xl text-[2rem] leading-10 font-medium tracking-tight sm:text-5xl sm:leading-[1.1]">
-            Run the car wash
-            <br />
-            from the phone in your pocket.
-          </h1>
+        <section className="mx-auto max-w-7xl px-4 pt-12 sm:px-6 sm:pt-16">
+          <div className="relative pb-2">
+            <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-[38%] overflow-hidden opacity-85 lg:block">
+              <DotWave />
+            </div>
+            <p className="text-sm text-black/70">Built for the wash floor</p>
+            <h1 className="mt-3 max-w-3xl text-[2rem] leading-10 font-medium tracking-tight sm:text-5xl sm:leading-[1.1]">
+              Run the car wash
+              <br />
+              from the phone in your pocket.
+            </h1>
+          </div>
           <Rule />
 
-          <div className="relative mt-2 h-44 overflow-hidden sm:h-56">
-            <DotWave />
-          </div>
-
-          <div className="relative mt-4 flex flex-col gap-6 pb-10 sm:-mt-2 lg:flex-row lg:items-end lg:justify-between">
+          <div className="mt-6 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-xl">
               <p className="text-lg leading-8 sm:text-xl sm:leading-8">
                 Log washes, track cash and mobile money, settle workers, and
@@ -164,7 +167,20 @@ export default function MarketingPage() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-2 border-y border-black/10 sm:grid-cols-3 lg:grid-cols-6">
+          <div id="demo" className="mt-8 sm:mt-10">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-black/60">
+              <span className="flex items-center gap-2 font-medium text-black">
+                <span className="size-2 bg-black" aria-hidden="true" />
+                Interactive demo
+              </span>
+              <span>
+                Simulate a wash or switch views to see how Oza closes the day.
+              </span>
+            </div>
+            <OzaReportDemo logo={<OzaLogo tone="light" className="h-5 self-center" />} />
+          </div>
+
+          <div className="mt-8 grid grid-cols-2 border-y border-black/10 sm:mt-10 sm:grid-cols-3 lg:grid-cols-6">
             {["Cash", "MoMo", "Airtel Money", "Credit", "RWF", "WhatsApp"].map(
               (item) => (
                 <div
