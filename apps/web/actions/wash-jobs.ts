@@ -36,7 +36,7 @@ const createWashSchema = z.object({
   simonize: z.boolean().default(false),
   chargedAmount: z.number().int().min(0),
   ownerExpectedCut: z.number().int().min(0),
-  settlementMode: z.enum(SETTLEMENT_MODES),
+  settlementMode: z.enum(SETTLEMENT_MODES).optional(),
   paymentStatus: z.enum(PAYMENT_STATUSES).default("UNPAID"),
   workerShares: z
     .array(
@@ -97,6 +97,7 @@ export async function createWashJob(input: unknown) {
       .limit(1),
     db
       .select({
+        defaultSettlementMode: carWashes.defaultSettlementMode,
         enabledPaymentMethods: carWashes.enabledPaymentMethods,
         simonizePrice: carWashes.simonizePrice,
       })
@@ -116,6 +117,7 @@ export async function createWashJob(input: unknown) {
   ])
 
   if (!category) return fail("Choose a vehicle category.")
+  if (!carWash) return fail("Car wash not found.")
 
   if (parsed.data.simonize && !category.allowsSimonize) {
     return fail("Simonize is not available for this vehicle.")
@@ -175,7 +177,7 @@ export async function createWashJob(input: unknown) {
       simonizePrice: appliedSimonizePrice,
       chargedAmount: parsed.data.chargedAmount,
       ownerExpectedCut,
-      settlementMode: parsed.data.settlementMode,
+      settlementMode: carWash.defaultSettlementMode,
       status: "IN_PROGRESS",
       paymentStatus: parsed.data.paymentStatus,
       createdByUserId: user.id,

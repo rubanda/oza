@@ -14,6 +14,7 @@ import { requireCarWashSession } from "@/lib/session"
 
 const expenseSchema = z.object({
   type: z.enum(EXPENSE_TYPES),
+  customName: z.string().trim().max(80).default(""),
   amount: z.number().int().positive(),
   workerId: z.string().optional(),
   note: z.string().trim().max(200).default(""),
@@ -27,6 +28,10 @@ export async function createExpense(input: unknown) {
   const { carWashId, user } = await requireCarWashSession()
   const parsed = expenseSchema.safeParse(input)
   if (!parsed.success) return fail("Check the expense details and try again.")
+
+  if (parsed.data.type === "OTHER" && !parsed.data.customName) {
+    return fail("Enter a name for this expense.")
+  }
 
   if (parsed.data.type === "ADVANCE" && !parsed.data.workerId) {
     return fail("Choose the worker who received this advance.")
@@ -50,6 +55,7 @@ export async function createExpense(input: unknown) {
     id: createId(),
     carWashId,
     type: parsed.data.type,
+    customName: parsed.data.type === "OTHER" ? parsed.data.customName : "",
     amount: parsed.data.amount,
     workerId: parsed.data.workerId,
     note: parsed.data.note,

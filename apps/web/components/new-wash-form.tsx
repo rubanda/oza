@@ -8,6 +8,7 @@ import { toast } from "sonner"
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 
+import { quickCreateVehicleCategory } from "@/actions/settings"
 import { createWashJob } from "@/actions/wash-jobs"
 import { BottomSheet } from "@/components/bottom-sheet"
 import { EquipmentAlert } from "@/components/equipment-alert"
@@ -24,7 +25,7 @@ import {
   WASH_SERVICE_TYPES,
   type WashServiceType,
 } from "@/lib/constants"
-import { formatRwf, parseRwfInput } from "@/lib/money"
+import { formatAmount, formatRwf, parseRwfInput } from "@/lib/money"
 import {
   parseEnabledPaymentMethods,
   washPaymentOptions,
@@ -33,6 +34,15 @@ import {
 } from "@/lib/payment-methods"
 import { formatPlate, normalizePlate } from "@/lib/plate"
 import { calculateWorkerShares } from "@/lib/shares"
+import {
+  VEHICLE_SIZE_CATEGORIES,
+  VEHICLE_SIZE_LABELS,
+  defaultAllowsSimonize,
+  matchesVehicleSearch,
+  normalizeVehicleName,
+  resolveSizeTierPricing,
+  type VehicleSizeCategory,
+} from "@/lib/vehicle-catalog"
 import { statusTextClass } from "@/lib/status"
 import { washServiceSummary } from "@/lib/wash"
 
@@ -43,6 +53,11 @@ const PLATE_LOOKUP_DEBOUNCE_MS = 250
 type Category = {
   id: string
   name: string
+  make?: string
+  model?: string
+  sizeCategory?: VehicleSizeCategory | null
+  typicalCapacityOrBody?: string
+  vehicleType?: string
   basePrice: number
   ownerCutAmount: number
   workerDefaultShare: number
@@ -56,6 +71,11 @@ type Category = {
 type NormalizedCategory = {
   id: string
   name: string
+  make: string
+  model: string
+  sizeCategory: VehicleSizeCategory | null
+  typicalCapacityOrBody: string
+  vehicleType: string
   basePrice: number
   ownerCutAmount: number
   workerDefaultShare: number
@@ -79,6 +99,11 @@ function normalizeCategory(category: Category): NormalizedCategory {
 
   return {
     ...category,
+    make: category.make ?? "",
+    model: category.model ?? "",
+    sizeCategory: category.sizeCategory ?? null,
+    typicalCapacityOrBody: category.typicalCapacityOrBody ?? "",
+    vehicleType: category.vehicleType ?? "",
     cleaningPrice,
     cleaningOwnerCut,
     cleaningWorkerShare,
@@ -125,26 +150,31 @@ export function NewWashForm({
   enabledPaymentMethods?: ConfigurablePaymentMethod[]
 }) {
   const router = useRouter()
-  const categories = useMemo(
-    () => rawCategories.map(normalizeCategory),
-    [rawCategories]
-  )
+  const [createdCategories, setCreatedCategories] = useState<
+    NormalizedCategory[]
+  >([])
+  const categories = useMemo(() => {
+    const normalized = rawCategories.map(normalizeCategory)
+    const seen = new Set(normalized.map((item) => item.id))
+    const extras = createdCategories.filter((item) => !seen.has(item.id))
+    return [...normalized, ...extras]
+  }, [rawCategories, createdCategories])
   const paymentOptions = washPaymentOptions(enabledPaymentMethods)
   const defaultCategory = categories[0]
   const defaultPricing = defaultCategory
     ? computeWashServicePricing({
-        category: defaultCategory,
-        serviceType: "WASH",
-        simonize: false,
-        simonizePricing,
-      })
+      category: defaultCategory,
+      serviceType: "WASH",
+      simonize: false,
+      simonizePricing,
+    })
     : {
-        chargedAmount: 0,
-        ownerExpectedCut: 0,
-        workerDefaultShare: 0,
-        appliedSimonize: false,
-        appliedSimonizePrice: 0,
-      }
+      chargedAmount: 0,
+      ownerExpectedCut: 0,
+      workerDefaultShare: 0,
+      appliedSimonize: false,
+      appliedSimonizePrice: 0,
+    }
 
   const [plate, setPlate] = useState("")
   const [hits, setHits] = useState<VehicleHit[]>([])
@@ -152,7 +182,6 @@ export function NewWashForm({
   const [categoryId, setCategoryId] = useState(defaultCategory?.id ?? "")
   const [serviceType, setServiceType] = useState<WashServiceType>("WASH")
   const [simonize, setSimonize] = useState(false)
-  const [settlementMode, setSettlementMode] = useState(defaultSettlementMode)
   const [chargedAmount, setChargedAmount] = useState(
     defaultPricing.chargedAmount
   )
@@ -172,8 +201,14 @@ export function NewWashForm({
     "sizes" | "workers" | "pricing" | "payment" | null
   >(null)
   const [categoryQuery, setCategoryQuery] = useState("")
+  const [categorySizeFilter, setCategorySizeFilter] = useState<
+    "ALL" | VehicleSizeCategory
+  >("ALL")
+  const [quickCreateSize, setQuickCreateSize] =
+    useState<VehicleSizeCategory | null>(null)
+  const [quickCreatePending, setQuickCreatePending] = useState(false)
+  const [quickCreateError, setQuickCreateError] = useState<string | null>(null)
   const [workerQuery, setWorkerQuery] = useState("")
-  const [draftSettlement, setDraftSettlement] = useState(defaultSettlementMode)
   const [draftCharged, setDraftCharged] = useState(
     String(defaultPricing.chargedAmount)
   )
@@ -273,7 +308,7 @@ export function NewWashForm({
       chargedAmount,
       ownerExpectedCut,
       workerDefaultShare: servicePricing.workerDefaultShare,
-      settlementMode,
+      settlementMode: defaultSettlementMode,
       workerShareOverride: customWorkerShare,
     })
   }, [
@@ -282,7 +317,7 @@ export function NewWashForm({
     chargedAmount,
     ownerExpectedCut,
     servicePricing.workerDefaultShare,
-    settlementMode,
+    defaultSettlementMode,
     customWorkerShare,
   ])
 
@@ -291,7 +326,7 @@ export function NewWashForm({
     if (selectedWorkers.length > 0) {
       return autoShares.reduce((sum, share) => sum + share.shareAmount, 0)
     }
-    if (settlementMode === "OWNER_CUT") {
+    if (defaultSettlementMode === "OWNER_CUT") {
       return Math.max(0, chargedAmount - ownerExpectedCut)
     }
     return servicePricing.workerDefaultShare
@@ -299,7 +334,7 @@ export function NewWashForm({
     customWorkerShare,
     selectedWorkers.length,
     autoShares,
-    settlementMode,
+    defaultSettlementMode,
     chargedAmount,
     ownerExpectedCut,
     servicePricing.workerDefaultShare,
@@ -321,11 +356,60 @@ export function NewWashForm({
     categories.length - quickCategories.length
   )
 
+  const hasCategorySizes = useMemo(
+    () => categories.some((item) => item.sizeCategory !== null),
+    [categories]
+  )
+
   const visibleSheetCategories = useMemo(() => {
-    const needle = categoryQuery.trim().toLowerCase()
-    if (!needle) return categories
-    return categories.filter((item) => item.name.toLowerCase().includes(needle))
-  }, [categories, categoryQuery])
+    return categories.filter((item) => {
+      if (
+        categorySizeFilter !== "ALL" &&
+        item.sizeCategory !== categorySizeFilter
+      ) {
+        return false
+      }
+      return matchesVehicleSearch(item, categoryQuery)
+    })
+  }, [categories, categoryQuery, categorySizeFilter])
+
+  const normalizedCategoryQuery = normalizeVehicleName(categoryQuery)
+  const otherSizeMatches = useMemo(() => {
+    if (categorySizeFilter === "ALL" || visibleSheetCategories.length > 0) {
+      return []
+    }
+    return categories.filter((item) =>
+      matchesVehicleSearch(item, categoryQuery)
+    )
+  }, [categories, categoryQuery, categorySizeFilter, visibleSheetCategories.length])
+
+  const hasExactCategoryMatch = useMemo(() => {
+    if (!normalizedCategoryQuery) return false
+    const needle = normalizedCategoryQuery.toLowerCase()
+    return categories.some(
+      (item) => normalizeVehicleName(item.name).toLowerCase() === needle
+    )
+  }, [categories, normalizedCategoryQuery])
+
+  const canQuickCreate =
+    visibleSheetCategories.length === 0 &&
+    otherSizeMatches.length === 0 &&
+    normalizedCategoryQuery.length >= 2 &&
+    !hasExactCategoryMatch
+
+  const quickCreateTiers = useMemo(() => {
+    return VEHICLE_SIZE_CATEGORIES.map((size) => {
+      const tier = resolveSizeTierPricing(categories, size)
+      const allowsSimonize = defaultAllowsSimonize({
+        sizeCategory: size,
+        model: normalizedCategoryQuery,
+        vehicleType: "",
+      })
+        ? tier.allowsSimonize
+        : false
+      return { size, tier, allowsSimonize }
+    })
+  }, [categories, normalizedCategoryQuery])
 
   const quickWorkers = useMemo(() => {
     const suggested = suggestedWorkerIds
@@ -368,6 +452,50 @@ export function NewWashForm({
     setCustomWorkerShare(null)
   }
 
+  function closeSizesSheet() {
+    setSheet(null)
+    setCategoryQuery("")
+    setCategorySizeFilter("ALL")
+    setQuickCreateSize(null)
+    setQuickCreateError(null)
+  }
+
+  async function handleQuickCreateCategory() {
+    if (
+      !quickCreateSize ||
+      normalizedCategoryQuery.length < 2 ||
+      quickCreatePending
+    ) {
+      return
+    }
+    setQuickCreatePending(true)
+    setQuickCreateError(null)
+    const result = await quickCreateVehicleCategory({
+      name: normalizedCategoryQuery,
+      sizeCategory: quickCreateSize,
+    })
+    setQuickCreatePending(false)
+
+    if (!result.ok) {
+      setQuickCreateError(result.error)
+      toast.error(result.error)
+      return
+    }
+
+    const created = normalizeCategory({ ...result.data, uses: 0 })
+    setCreatedCategories((current) => [
+      created,
+      ...current.filter((item) => item.id !== created.id),
+    ])
+    applyCategory(created)
+    closeSizesSheet()
+    toast.success(`${created.name} added`, {
+      description: `${VEHICLE_SIZE_LABELS[result.data.sizeCategory]} · ${formatRwf(
+        serviceType === "CLEANING" ? created.cleaningPrice : created.basePrice
+      )}`,
+    })
+  }
+
   function applyCategory(next: NormalizedCategory) {
     applyPricingFromSelection(next, serviceType, simonize)
   }
@@ -401,7 +529,6 @@ export function NewWashForm({
   applyVehicleRef.current = applyVehicle
 
   function openPricing() {
-    setDraftSettlement(settlementMode)
     setDraftCharged(String(chargedAmount))
     setDraftWorkerShare(String(effectiveWorkerTotal))
     setSheet("pricing")
@@ -418,7 +545,6 @@ export function NewWashForm({
       return
     }
     setError(null)
-    setSettlementMode(draftSettlement)
     setChargedAmount(parsedDraftCharged)
     setCustomWorkerShare(parsedDraftWorkerShare)
     setOwnerExpectedCut(parsedDraftCharged - parsedDraftWorkerShare)
@@ -433,7 +559,6 @@ export function NewWashForm({
       simonize: effectiveSimonize,
       simonizePricing,
     })
-    setDraftSettlement(defaultSettlementMode)
     setDraftCharged(String(defaults.chargedAmount))
     setDraftWorkerShare(String(defaults.workerDefaultShare))
   }
@@ -454,7 +579,7 @@ export function NewWashForm({
       simonize: effectiveSimonize,
       chargedAmount,
       ownerExpectedCut: effectiveOwnerCut,
-      settlementMode,
+      settlementMode: defaultSettlementMode,
       paymentStatus,
       workerShares: selectedWorkerIds.map((workerId) => ({
         workerId,
@@ -485,10 +610,10 @@ export function NewWashForm({
     setVisitCount(null)
     setSelectedWorkerIds([])
     setPaymentStatus("UNPAID")
-    setSettlementMode(defaultSettlementMode)
     if (defaultCategory) applyPricingFromSelection(defaultCategory, "WASH", false)
     setSheet(null)
     setCategoryQuery("")
+    setCategorySizeFilter("ALL")
     setWorkerQuery("")
     window.scrollTo({ top: 0, behavior: "smooth" })
     router.refresh()
@@ -509,14 +634,16 @@ export function NewWashForm({
     (item) => item.uses > 0
   )
   const hasPopularSheetCategories =
-    categoryQuery.trim().length === 0 && popularSheetCategories.length > 0
+    categoryQuery.trim().length === 0 &&
+    categorySizeFilter === "ALL" &&
+    popularSheetCategories.length > 0
   const popularTopCategories = hasPopularSheetCategories
     ? popularSheetCategories.slice(0, 3)
     : []
   const otherSheetCategories = hasPopularSheetCategories
     ? visibleSheetCategories.filter(
-        (item) => !popularTopCategories.some((pop) => pop.id === item.id)
-      )
+      (item) => !popularTopCategories.some((pop) => pop.id === item.id)
+    )
     : visibleSheetCategories
 
   return (
@@ -899,7 +1026,7 @@ export function NewWashForm({
                 <span className="block text-xs text-muted-foreground">
                   Worker {formatRwf(effectiveWorkerTotal)} · Owner{" "}
                   {formatRwf(effectiveOwnerCut)} ·{" "}
-                  {SETTLEMENT_LABELS[settlementMode]}
+                  {SETTLEMENT_LABELS[defaultSettlementMode]}
                 </span>
               </span>
               <span className="inline-flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
@@ -955,20 +1082,56 @@ export function NewWashForm({
         open={sheet === "sizes"}
         title="Vehicle"
         actionLabel="Done"
-        onClose={() => {
-          setSheet(null)
-          setCategoryQuery("")
-        }}
+        onClose={closeSizesSheet}
       >
         <div className="grid gap-4">
           {categories.length > 6 ? (
             <Input
               value={categoryQuery}
-              onChange={(event) => setCategoryQuery(event.target.value)}
-              placeholder={`Search ${categories.length} vehicles...`}
+              onChange={(event) => {
+                setCategoryQuery(event.target.value)
+                setQuickCreateError(null)
+              }}
+              placeholder={`Search ${categories.length} vehicles by make, model, or type...`}
               autoComplete="off"
               enterKeyHint="search"
+              disabled={quickCreatePending}
             />
+          ) : null}
+          {hasCategorySizes ? (
+            <div
+              className="grid grid-cols-4 gap-1 bg-muted p-1"
+              role="tablist"
+              aria-label="Filter vehicles by size"
+            >
+              {(["ALL", ...VEHICLE_SIZE_CATEGORIES] as const).map((size) => {
+                const active = categorySizeFilter === size
+                const label =
+                  size === "ALL" ? "All" : VEHICLE_SIZE_LABELS[size]
+                return (
+                  <button
+                    key={size}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    disabled={quickCreatePending}
+                    onClick={() => {
+                      setCategorySizeFilter(size)
+                      setQuickCreateSize(size === "ALL" ? null : size)
+                      setQuickCreateError(null)
+                    }}
+                    className={cn(
+                      "min-h-11 px-2 text-sm font-medium",
+                      active
+                        ? "bg-card text-foreground dark:bg-background"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
           ) : null}
           <SizeGroup
             label="Popular"
@@ -977,8 +1140,7 @@ export function NewWashForm({
             serviceType={serviceType}
             onSelect={(item) => {
               applyCategory(item)
-              setSheet(null)
-              setCategoryQuery("")
+              closeSizesSheet()
             }}
           />
           <SizeGroup
@@ -988,13 +1150,119 @@ export function NewWashForm({
             serviceType={serviceType}
             onSelect={(item) => {
               applyCategory(item)
-              setSheet(null)
-              setCategoryQuery("")
+              closeSizesSheet()
             }}
           />
-          {visibleSheetCategories.length === 0 ? (
+          {otherSizeMatches.length > 0 && categorySizeFilter !== "ALL" ? (
+            <div className="grid gap-3 bg-card p-3 dark:bg-secondary">
+              <div className="grid gap-1">
+                <p className="text-sm font-medium">
+                  No {VEHICLE_SIZE_LABELS[categorySizeFilter]} vehicles match
+                  &ldquo;{normalizedCategoryQuery}&rdquo;.
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Found {otherSizeMatches.length} match
+                  {otherSizeMatches.length === 1 ? "" : "es"} in other sizes.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-11 w-full"
+                onClick={() => {
+                  setCategorySizeFilter("ALL")
+                  setQuickCreateSize(null)
+                  setQuickCreateError(null)
+                }}
+              >
+                Show all sizes
+              </Button>
+            </div>
+          ) : canQuickCreate ? (
+            <div className="grid gap-3">
+              <div className="grid gap-1">
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  Not in list
+                </p>
+                <p className="text-base font-medium">
+                  Add &ldquo;{normalizedCategoryQuery}&rdquo;
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Pick a size to set its standard prices.
+                </p>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Vehicle size"
+                className="overflow-hidden bg-card dark:bg-secondary"
+              >
+                {quickCreateTiers.map(
+                  ({ size, tier, allowsSimonize: tierAllowsSimonize }, index) => {
+                    const selected = quickCreateSize === size
+                    return (
+                      <button
+                        key={size}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={quickCreatePending}
+                        onClick={() => {
+                          setQuickCreateSize(size)
+                          setQuickCreateError(null)
+                        }}
+                        className={cn(
+                          "flex min-h-14 w-full items-center justify-between gap-3 px-3 text-left",
+                          index > 0 ? "border-t border-border" : ""
+                        )}
+                      >
+                        <span className="min-w-0">
+                          <span className="block font-medium">
+                            {VEHICLE_SIZE_LABELS[size]}
+                          </span>
+                          <span className="block text-sm text-muted-foreground tabular-nums">
+                            Wash {formatAmount(tier.basePrice)} · Clean{" "}
+                            {formatAmount(tier.cleaningPrice)} RWF
+                            {tierAllowsSimonize ? "" : " · No Simonize"}
+                          </span>
+                        </span>
+                        <span
+                          className={cn(
+                            "flex size-6 shrink-0 items-center justify-center",
+                            selected
+                              ? "bg-primary text-primary-foreground"
+                              : "border border-border"
+                          )}
+                        >
+                          {selected ? (
+                            <Check className="size-3.5" aria-hidden="true" />
+                          ) : null}
+                        </span>
+                      </button>
+                    )
+                  }
+                )}
+              </div>
+              {quickCreateError ? (
+                <p className="text-sm" role="alert">
+                  {quickCreateError}
+                </p>
+              ) : null}
+              <Button
+                type="button"
+                className="min-h-12 w-full text-base"
+                disabled={!quickCreateSize || quickCreatePending}
+                onClick={handleQuickCreateCategory}
+              >
+                {quickCreatePending
+                  ? "Adding..."
+                  : quickCreateSize
+                    ? `Add "${normalizedCategoryQuery}"`
+                    : "Select a size"}
+              </Button>
+            </div>
+          ) : visibleSheetCategories.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No vehicles match that name.
+              No vehicles match that search.
             </p>
           ) : null}
         </div>
@@ -1076,22 +1344,13 @@ export function NewWashForm({
         }
       >
         <div className="grid gap-4">
-          <div className="grid grid-cols-2 gap-2 bg-muted p-1">
-            {(["OWNER_CUT", "PAY_AT_COUNTER"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setDraftSettlement(mode)}
-                className={cn(
-                  "min-h-12 px-3 text-sm font-medium",
-                  draftSettlement === mode
-                    ? "bg-card text-foreground dark:bg-secondary"
-                    : "text-muted-foreground"
-                )}
-              >
-                {SETTLEMENT_LABELS[mode]}
-              </button>
-            ))}
+          <div className="bg-muted px-3 py-3">
+            <p className="text-sm font-medium">
+              {SETTLEMENT_LABELS[defaultSettlementMode]}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Set in Company settings for all washes
+            </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-2">
@@ -1203,16 +1462,16 @@ function SizeGroup({
                 index > 0 ? "border-t border-border" : ""
               )}
             >
-              <span>
+              <span className="min-w-0">
                 <span className="block font-medium">{item.name}</span>
-                <span className="text-sm text-muted-foreground">
+                <span className="block text-sm text-muted-foreground">
                   {formatRwf(activePrice)}
                   {!item.allowsSimonize ? " · No Simonize" : ""}
                 </span>
               </span>
               <span
                 className={cn(
-                  "flex size-6 items-center justify-center",
+                  "flex size-6 shrink-0 items-center justify-center",
                   selected
                     ? "bg-primary text-primary-foreground"
                     : "border border-border"

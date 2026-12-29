@@ -55,6 +55,11 @@ export const equipmentStatusEnum = pgEnum("equipment_status", [
   "IN_SERVICE",
   "OUT_OF_SERVICE",
 ])
+export const vehicleSizeCategoryEnum = pgEnum("vehicle_size_category", [
+  "SMALL",
+  "MIDDLE",
+  "BIG",
+])
 
 export const carWashes = pgTable("car_washes", {
   id: text("id").primaryKey(),
@@ -195,6 +200,11 @@ export const vehicleCategories = pgTable(
       .notNull()
       .references(() => carWashes.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    make: text("make").notNull().default(""),
+    model: text("model").notNull().default(""),
+    sizeCategory: vehicleSizeCategoryEnum("size_category"),
+    typicalCapacityOrBody: text("typical_capacity_or_body").notNull().default(""),
+    vehicleType: text("vehicle_type").notNull().default(""),
     basePrice: integer("base_price").notNull(),
     ownerCutAmount: integer("owner_cut_amount").notNull(),
     workerDefaultShare: integer("worker_default_share").notNull(),
@@ -214,6 +224,10 @@ export const vehicleCategories = pgTable(
   },
   (table) => [
     index("vehicle_categories_car_wash_id_idx").on(table.carWashId),
+    index("vehicle_categories_car_wash_size_idx").on(
+      table.carWashId,
+      table.sizeCategory
+    ),
     uniqueIndex("vehicle_categories_car_wash_name_idx").on(
       table.carWashId,
       table.name
@@ -341,6 +355,7 @@ export const expenses = pgTable(
       .notNull()
       .references(() => carWashes.id, { onDelete: "cascade" }),
     type: expenseTypeEnum("type").notNull(),
+    customName: text("custom_name").notNull().default(""),
     amount: integer("amount").notNull(),
     workerId: text("worker_id").references(() => workers.id, {
       onDelete: "set null",

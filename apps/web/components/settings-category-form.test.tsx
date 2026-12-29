@@ -45,9 +45,27 @@ afterEach(() => {
 })
 
 describe("SettingsCategoryForm", () => {
-  it("labels wash, cleaning, and simonize fields", () => {
-    render(<SettingsCategoryForm category={category} isOwner />)
+  it("keeps the form simple without extra metadata fields", () => {
+    render(
+      <SettingsCategoryForm
+        category={{
+          ...category,
+          make: "Toyota",
+          model: "Corolla",
+          sizeCategory: "SMALL",
+          typicalCapacityOrBody: "Sedan / Hatchback",
+          vehicleType: "Passenger Car",
+        }}
+        isOwner
+      />
+    )
 
+    expect(screen.queryByLabelText("Size category")).toBeNull()
+    expect(screen.queryByLabelText("Make")).toBeNull()
+    expect(screen.queryByLabelText("Model")).toBeNull()
+    expect(screen.queryByLabelText("Typical capacity or body")).toBeNull()
+    expect(screen.queryByLabelText("Vehicle type")).toBeNull()
+    expect(screen.getByLabelText("Name")).toBeTruthy()
     expect(screen.getByLabelText("Wash price (RWF)")).toBeTruthy()
     expect(screen.getByLabelText("Wash owner cut (RWF)")).toBeTruthy()
     expect(screen.getByLabelText("Wash worker share (RWF)")).toBeTruthy()
@@ -56,6 +74,109 @@ describe("SettingsCategoryForm", () => {
     expect(screen.getByLabelText("Cleaning worker share (RWF)")).toBeTruthy()
     expect(screen.getByLabelText(/Allow Simonize/)).toBeTruthy()
     expect(screen.getAllByText("RWF").length).toBeGreaterThanOrEqual(6)
+  })
+
+  it("shows similar vehicles when adding a new car and copies their prices and size", async () => {
+    const user = userEvent.setup()
+    saveCategory.mockResolvedValue({ ok: true })
+    render(
+      <SettingsCategoryForm
+        isOwner
+        existingCategories={[
+          {
+            id: "suv-1",
+            name: "Toyota RAV4",
+            make: "Toyota",
+            model: "RAV4",
+            sizeCategory: "MIDDLE",
+            typicalCapacityOrBody: "SUV / Crossover",
+            vehicleType: "SUV",
+            basePrice: 5000,
+            ownerCutAmount: 2500,
+            workerDefaultShare: 2500,
+            cleaningPrice: 4000,
+            cleaningOwnerCut: 2000,
+            cleaningWorkerShare: 2000,
+            allowsSimonize: true,
+          },
+          {
+            id: "truck-1",
+            name: "Sinotruk HOWO 6x4 Tipper",
+            make: "Sinotruk",
+            model: "HOWO 6x4 Tipper",
+            sizeCategory: "BIG",
+            typicalCapacityOrBody: "25-30 ton",
+            vehicleType: "Heavy Dump / Tipper",
+            basePrice: 8000,
+            ownerCutAmount: 4000,
+            workerDefaultShare: 4000,
+            cleaningPrice: 6000,
+            cleaningOwnerCut: 3000,
+            cleaningWorkerShare: 3000,
+            allowsSimonize: false,
+          },
+        ]}
+      />
+    )
+
+    await user.type(screen.getByLabelText("Name"), "Toyota Fortuner")
+    expect(screen.getByText("Similar vehicles")).toBeTruthy()
+    expect(screen.getByText("Toyota RAV4")).toBeTruthy()
+    expect(screen.queryByText("Sinotruk HOWO 6x4 Tipper")).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "Use prices" }))
+    expect(
+      (screen.getByLabelText("Wash price (RWF)") as HTMLInputElement).value
+    ).toBe("5000")
+    expect(
+      (screen.getByLabelText("Cleaning price (RWF)") as HTMLInputElement).value
+    ).toBe("4000")
+
+    await user.click(screen.getByRole("button", { name: "Add category" }))
+
+    expect(saveCategory).toHaveBeenCalledWith({
+      name: "Toyota Fortuner",
+      sizeCategory: "MIDDLE",
+      basePrice: 5000,
+      ownerCutAmount: 2500,
+      workerDefaultShare: 2500,
+      cleaningPrice: 4000,
+      cleaningOwnerCut: 2000,
+      cleaningWorkerShare: 2000,
+      allowsSimonize: true,
+    })
+  })
+
+  it("omits metadata fields when editing an existing vehicle so DB metadata is preserved", async () => {
+    const user = userEvent.setup()
+    saveCategory.mockResolvedValue({ ok: true })
+    render(
+      <SettingsCategoryForm
+        category={{
+          ...category,
+          make: "Toyota",
+          model: "Corolla",
+          sizeCategory: "SMALL",
+          typicalCapacityOrBody: "Sedan / Hatchback",
+          vehicleType: "Passenger Car",
+        }}
+        isOwner
+      />
+    )
+
+    await user.click(screen.getByRole("button", { name: "Save" }))
+
+    expect(saveCategory).toHaveBeenCalledWith({
+      id: "cat-1",
+      name: "Small Car",
+      basePrice: 4000,
+      ownerCutAmount: 2000,
+      workerDefaultShare: 2000,
+      cleaningPrice: 3000,
+      cleaningOwnerCut: 1500,
+      cleaningWorkerShare: 1500,
+      allowsSimonize: true,
+    })
   })
 
   it("blocks submit when wash split does not equal wash price", async () => {

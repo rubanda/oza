@@ -299,7 +299,13 @@ export const getNewWashPageData = cache(async (carWashId: string) => {
       ...category,
       uses: usageByCategory.get(category.id) ?? 0,
     }))
-    .sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name))
+    .sort((a, b) => {
+      if (b.uses !== a.uses) return b.uses - a.uses
+      const aGeneric = a.make === "" ? 0 : 1
+      const bGeneric = b.make === "" ? 0 : 1
+      if (aGeneric !== bGeneric) return aGeneric - bGeneric
+      return a.name.localeCompare(b.name)
+    })
 
   const activeJobsByWorker = new Map<string, number>()
   for (const assignment of busyAssignments) {

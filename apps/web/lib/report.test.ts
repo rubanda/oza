@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  buildWhatsAppShareUrl,
   computeDailyCarsSeries,
   computeHourlyCarsSeries,
   computeReportTotals,
   computeWeekdayCarsSeries,
+  formatReportSummary,
   reportTotalsReconcile,
   type ReportAssignmentInput,
   type ReportJobInput,
@@ -502,5 +504,87 @@ describe("report car arrival series", () => {
       averageCars: 0,
       gross: 0,
     })
+  })
+})
+
+describe("report WhatsApp share formatting", () => {
+  const sampleTotals = {
+    cars: 10,
+    gross: 60000,
+    ownerCollected: 36500,
+    expenses: 1000,
+    netOwnerProfit: 35500,
+  }
+
+  it("formats a compact monospace table with Cars, Total income, Total expense, and Net for owners", () => {
+    const text = formatReportSummary({
+      carWashName: "KOBWA",
+      periodLabel: "23 Dec 2026 – 29 Dec 2026",
+      isOwner: true,
+      totals: sampleTotals,
+    })
+
+    expect(text).toBe(
+      [
+        "*KOBWA*",
+        "23 Dec 2026 – 29 Dec 2026",
+        "",
+        "```",
+        "Metric        |      Value",
+        "--------------+-----------",
+        "Cars          |         10",
+        "Total income  | 36,500 RWF",
+        "Total expense |  1,000 RWF",
+        "Net           | 35,500 RWF",
+        "```",
+      ].join("\n")
+    )
+    expect(text).not.toContain("Gross")
+    expect(text).not.toContain("60,000 RWF")
+    expect(text).not.toContain("Payments")
+    expect(text).not.toContain("By vehicle")
+    expect(text).not.toContain("By service")
+    expect(text).not.toContain("Worker earnings")
+  })
+
+  it("omits Total income and Net for managers", () => {
+    const text = formatReportSummary({
+      carWashName: "KOBWA",
+      periodLabel: "Tue, Dec 29",
+      isOwner: false,
+      totals: sampleTotals,
+    })
+
+    expect(text).toBe(
+      [
+        "*KOBWA*",
+        "Tue, Dec 29",
+        "",
+        "```",
+        "Metric        |      Value",
+        "--------------+-----------",
+        "Cars          |         10",
+        "Gross         | 60,000 RWF",
+        "Total expense |  1,000 RWF",
+        "```",
+      ].join("\n")
+    )
+    expect(text).not.toContain("Total income")
+    expect(text).not.toContain("36,500 RWF")
+    expect(text).not.toContain("Net")
+    expect(text).not.toContain("35,500 RWF")
+  })
+
+  it("builds a properly URL-encoded wa.me share link that round-trips the table", () => {
+    const message = formatReportSummary({
+      carWashName: "KOBWA",
+      periodLabel: "Tue, Dec 29",
+      isOwner: true,
+      totals: sampleTotals,
+    })
+    const url = buildWhatsAppShareUrl(message)
+
+    expect(url.startsWith("https://wa.me/?text=")).toBe(true)
+    expect(new URL(url).searchParams.get("text")).toBe(message)
   })
 })

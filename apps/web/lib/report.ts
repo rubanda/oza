@@ -4,6 +4,7 @@ import {
   toKigaliDate,
   toKigaliHour,
 } from "@/lib/dates"
+import { formatRwf } from "@/lib/money"
 import { isWashRemitted } from "@/lib/wash"
 
 export type ReportSettlementMode = "OWNER_CUT" | "PAY_AT_COUNTER"
@@ -361,4 +362,60 @@ export function computeWeekdayCarsSeries(
   }
 
   return buckets
+}
+
+export type ReportSummaryInput = {
+  carWashName: string
+  periodLabel: string
+  isOwner: boolean
+  totals: Pick<
+    ReportTotals,
+    "cars" | "gross" | "ownerCollected" | "expenses" | "netOwnerProfit"
+  >
+}
+
+export function formatReportSummary(input: ReportSummaryInput): string {
+  const rows: [string, string][] = input.isOwner
+    ? [
+        ["Cars", String(input.totals.cars)],
+        ["Total income", formatRwf(input.totals.ownerCollected)],
+        ["Total expense", formatRwf(input.totals.expenses)],
+        ["Net", formatRwf(input.totals.netOwnerProfit)],
+      ]
+    : [
+        ["Cars", String(input.totals.cars)],
+        ["Gross", formatRwf(input.totals.gross)],
+        ["Total expense", formatRwf(input.totals.expenses)],
+      ]
+
+  const labelWidth = Math.max(
+    "Metric".length,
+    ...rows.map(([label]) => label.length)
+  )
+  const valueWidth = Math.max(
+    "Value".length,
+    ...rows.map(([, value]) => value.length)
+  )
+
+  const tableLines = [
+    `${"Metric".padEnd(labelWidth)} | ${"Value".padStart(valueWidth)}`,
+    `${"-".repeat(labelWidth)}-+-${"-".repeat(valueWidth)}`,
+    ...rows.map(
+      ([label, value]) =>
+        `${label.padEnd(labelWidth)} | ${value.padStart(valueWidth)}`
+    ),
+  ]
+
+  return [
+    `*${input.carWashName}*`,
+    input.periodLabel,
+    "",
+    "```",
+    ...tableLines,
+    "```",
+  ].join("\n")
+}
+
+export function buildWhatsAppShareUrl(text: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`
 }

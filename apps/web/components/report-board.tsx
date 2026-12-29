@@ -1,9 +1,24 @@
 "use client"
 
-import { useEffect, useMemo, useState, useTransition } from "react"
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ChevronDown, ChevronLeft, ChevronRight, Share } from "lucide-react"
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  Plus,
+  ReceiptText,
+  Share,
+} from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
@@ -13,6 +28,7 @@ import { createExpense, deleteExpense } from "@/actions/expenses"
 import { settleWorker } from "@/actions/workers"
 import { BottomSheet } from "@/components/bottom-sheet"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { OzaLogo } from "@/components/oza-logo"
 import { ReportCarsChart } from "@/components/report-cars-chart"
 import { Input, Label, Select } from "@/components/ui/field"
 import { EXPENSE_LABELS } from "@/lib/constants"
@@ -31,12 +47,22 @@ import {
   type ReportRange,
 } from "@/lib/dates"
 import { formatAmount, formatRwf, parseRwfInput } from "@/lib/money"
-import type {
-  ReportDailyPoint,
-  ReportHourlyPoint,
-  ReportPendingWorker,
-  ReportServiceSummary,
+import {
+  buildWhatsAppShareUrl,
+  formatReportSummary,
+  type ReportDailyPoint,
+  type ReportHourlyPoint,
+  type ReportPendingWorker,
+  type ReportServiceSummary,
 } from "@/lib/report"
+import {
+  buildReceiptModel,
+  createReceiptPdfBlob,
+  createReceiptPngBlob,
+  downloadBlob,
+  shareOrDownloadFile,
+  type ReceiptModel,
+} from "@/lib/report-receipt"
 import { statusDotClass, statusTextClass } from "@/lib/status"
 
 type ExpenseType = keyof typeof EXPENSE_LABELS
@@ -44,6 +70,7 @@ type ExpenseType = keyof typeof EXPENSE_LABELS
 type ReportExpense = {
   id: string
   type: ExpenseType
+  customName?: string
   amount: number
   note: string
   workerId: string | null
@@ -102,9 +129,9 @@ const LOG_TYPES: { value: ExpenseType; label: string }[] = [
   { value: "WATER", label: "Water" },
   { value: "ELECTRICITY", label: "Power" },
   { value: "MAINTENANCE", label: "Repair" },
-  { value: "OTHER", label: "Other" },
   { value: "SALARY", label: "Salary" },
   { value: "ADVANCE", label: "Advance" },
+  { value: "OTHER", label: "Other" },
 ]
 
 const EXPENSE_PRESETS = [1000, 2000, 5000, 10000]
@@ -137,6 +164,13 @@ function reportRangeKey(range: ReportRange, from: string, to: string) {
   return `${range}|${from}|${to}`
 }
 
+function expenseTitle(expense: Pick<ReportExpense, "type" | "customName">) {
+  if (expense.type === "OTHER" && expense.customName?.trim()) {
+    return expense.customName.trim()
+  }
+  return REPORT_EXPENSE_LABELS[expense.type]
+}
+
 function expenseDetail(expense: ReportExpense, isSingleDay: boolean) {
   const time = formatKigaliTime(expense.createdAt)
   if (!isSingleDay) {
@@ -154,6 +188,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
   const [snapshot, setSnapshot] = useState(data)
   const [isPending, startTransition] = useTransition()
   const [logOpen, setLogOpen] = useState(false)
+  const [receiptOpen, setReceiptOpen] = useState(false)
   const [pendingOpen, setPendingOpen] = useState(false)
   const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(
     null
@@ -237,7 +272,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
 
   const selectedExpense =
     view.expenses.find((expense) => expense.id === selectedExpenseId) ?? null
-    const maxServiceCharged = Math.max(
+  const maxServiceCharged = Math.max(
     0,
     services.wash.charged,
     services.cleaning.charged,
@@ -260,58 +295,46 @@ export function ReportBoard({ data }: { data: ReportData }) {
 
   useEffect(() => {
     setLogOpen(false)
+    setReceiptOpen(false)
     setPendingOpen(false)
     setSelectedExpenseId(null)
     setMessage(null)
-    setShareLabel("Share")
   }, [view.range, view.from, view.to])
 
-  const summary = useMemo(() => {
-    const lines = [
-      `${view.carWashName} — ${periodLabel}`,
-      ...(view.isOwner
-        ? [
-            `Total income: ${formatRwf(view.totals.ownerCollected)}`,
-            `Total expense: ${formatRwf(view.totals.expenses)}`,
-            `Net: ${formatRwf(view.totals.netOwnerProfit)}`,
-            `Cars: ${view.totals.cars}`,
-            `Gross: ${formatRwf(view.totals.gross)}`,
-          ]
-        : [
-            `Gross: ${formatRwf(view.totals.gross)}`,
-            `Total expense: ${formatRwf(view.totals.expenses)}`,
-            `Cars: ${view.totals.cars}`,
-          ]),
-      `Worker earnings: ${formatRwf(view.totals.workerEarnings)}`,
-      `Owner cut: ${formatRwf(view.totals.ownerCut)}`,
-      `Cash: ${formatRwf(view.totals.cash)}`,
-      `MoMo/Airtel: ${formatRwf(view.totals.mobileMoney)}`,
-      ...(view.totals.creditCollected > 0
-        ? [`Credit: ${formatRwf(view.totals.creditCollected)}`]
-        : []),
-      ...(view.totals.remittedCollected > 0
-        ? [`Remitted: ${formatRwf(view.totals.remittedCollected)}`]
-        : []),
-      ...(view.totals.unpaidCounter > 0
-        ? [`Unpaid at counter: ${formatRwf(view.totals.unpaidCounter)}`]
-        : []),
-      `Pending remittances: ${formatRwf(view.totals.pendingRemittances)}`,
+  const summary = useMemo(
+    () =>
+      formatReportSummary({
+        carWashName: view.carWashName,
+        periodLabel,
+        isOwner: view.isOwner,
+        totals: view.totals,
+      }),
+    [periodLabel, view.carWashName, view.isOwner, view.totals]
+  )
+
+  const whatsappHref = useMemo(() => buildWhatsAppShareUrl(summary), [summary])
+
+  const receiptModel = useMemo(
+    () =>
+      buildReceiptModel({
+        carWashName: view.carWashName,
+        periodLabel,
+        from: view.from,
+        to: view.to,
+        isOwner: view.isOwner,
+        isSingleDay,
+        totals: view.totals,
+      }),
+    [
+      isSingleDay,
+      periodLabel,
+      view.carWashName,
+      view.from,
+      view.isOwner,
+      view.to,
+      view.totals,
     ]
-    lines.push("", "By vehicle:")
-    for (const category of view.categories) {
-      lines.push(
-        `- ${category.name}: ${category.cars} · ${formatRwf(category.charged)}`
-      )
-    }
-    lines.push(
-      "",
-      "By service:",
-      `- Wash: ${services.wash.cars} · ${formatRwf(services.wash.charged)}`,
-      `- Cleaning: ${services.cleaning.cars} · ${formatRwf(services.cleaning.charged)}`,
-      `- Simonize add-on: ${services.simonize.cars} · +${formatRwf(services.simonize.revenue)}`
-    )
-    return lines.join("\n")
-  }, [view, periodLabel, services])
+  )
 
   function navigate(href: string, key: string) {
     setRequestedKey(key)
@@ -357,47 +380,70 @@ export function ReportBoard({ data }: { data: ReportData }) {
     navigate(reportHref("custom", from, to), reportRangeKey("custom", from, to))
   }
 
-  async function shareReport() {
+  async function copySummaryText() {
     try {
-      if (navigator.share) {
-        await navigator.share({
-          title: `${view.carWashName} report`,
-          text: summary,
-        })
-        return
-      }
       await navigator.clipboard.writeText(summary)
-      setShareLabel("Copied")
       toast.success("Report copied to clipboard")
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        return
-      }
-      try {
-        await navigator.clipboard.writeText(summary)
-        setShareLabel("Copied")
-        toast.success("Report copied to clipboard")
-      } catch {
-        toast.error("Could not copy report.")
-      }
+    } catch {
+      toast.error("Could not copy report.")
     }
   }
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5 pb-6 md:pb-0">
-      <div className="flex items-start justify-between gap-3">
-        <h1 className="text-[1.75rem] leading-9 font-medium tracking-tight sm:text-[2rem] sm:leading-10">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="min-w-0 truncate text-[1.75rem] leading-9 font-medium tracking-tight sm:text-[2rem] sm:leading-10">
           {requestedRange === "today" ? "Daily report" : "Report"}
         </h1>
-        <button
-          type="button"
-          onClick={shareReport}
-          disabled={loading}
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 bg-card px-3 text-sm font-medium disabled:opacity-50 dark:bg-secondary"
-        >
-          <Share className="size-4" aria-hidden="true" />
-          {shareLabel}
-        </button>
+        <div className="flex items-center gap-1.5 sm:shrink-0">
+          {isSingleDay ? (
+            <button
+              type="button"
+              onClick={() => setLogOpen(true)}
+              disabled={loading}
+              className="inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 bg-primary px-3 text-sm font-medium text-primary-foreground disabled:opacity-50 sm:flex-initial"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              <span>Expense</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setReceiptOpen(true)}
+            disabled={loading}
+            className={cn(
+              "inline-flex min-h-12 flex-1 items-center justify-center gap-2 px-3 text-sm font-medium disabled:opacity-50 sm:flex-initial",
+              isSingleDay
+                ? "bg-card dark:bg-secondary"
+                : "bg-primary text-primary-foreground"
+            )}
+          >
+            <ReceiptText className="size-4" aria-hidden="true" />
+            <span>Receipt</span>
+          </button>
+          {loading ? (
+            <button
+              type="button"
+              disabled
+              aria-label={`Share ${periodLabel} report on WhatsApp`}
+              className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 bg-card px-3 text-sm font-medium opacity-50 dark:bg-secondary sm:flex-initial"
+            >
+              <WhatsAppIcon />
+              <span>WhatsApp</span>
+            </button>
+          ) : (
+            <a
+              href={whatsappHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Share ${periodLabel} report on WhatsApp`}
+              className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 bg-card px-3 text-sm font-medium dark:bg-secondary sm:flex-initial"
+            >
+              <WhatsAppIcon />
+              <span>WhatsApp</span>
+            </a>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-5 gap-1 bg-muted p-1">
@@ -522,7 +568,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
                     className={cn(
                       "mt-1 text-[1.75rem] leading-8 font-semibold tracking-tight tabular-nums sm:text-2xl",
                       view.totals.netOwnerProfit < 0 &&
-                        statusTextClass("danger")
+                      statusTextClass("danger")
                     )}
                   >
                     {formatRwf(view.totals.netOwnerProfit)}
@@ -603,9 +649,8 @@ export function ReportBoard({ data }: { data: ReportData }) {
                 >
                   {formatRwf(pendingAmount)} pending
                   {view.pendingWorkers > 0
-                    ? ` from ${view.pendingWorkers} ${
-                        view.pendingWorkers === 1 ? "worker" : "workers"
-                      }`
+                    ? ` from ${view.pendingWorkers} ${view.pendingWorkers === 1 ? "worker" : "workers"
+                    }`
                     : " remittances"}
                 </span>
               </span>
@@ -632,9 +677,8 @@ export function ReportBoard({ data }: { data: ReportData }) {
                 >
                   {formatRwf(pendingAmount)} pending
                   {view.pendingWorkers > 0
-                    ? ` from ${view.pendingWorkers} ${
-                        view.pendingWorkers === 1 ? "worker" : "workers"
-                      }`
+                    ? ` from ${view.pendingWorkers} ${view.pendingWorkers === 1 ? "worker" : "workers"
+                    }`
                     : " remittances"}
                 </span>
               </span>
@@ -663,15 +707,6 @@ export function ReportBoard({ data }: { data: ReportData }) {
         <section className="grid gap-2">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-sm text-muted-foreground">Expenses</h2>
-            {isSingleDay && !loading ? (
-              <button
-                type="button"
-                onClick={() => setLogOpen(true)}
-                className="inline-flex min-h-12 items-center bg-card px-3 text-sm font-medium dark:bg-secondary"
-              >
-                + Log
-              </button>
-            ) : null}
           </div>
           <div className="overflow-hidden bg-card dark:bg-secondary">
             {loading ? (
@@ -693,7 +728,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
                   >
                     <span className="min-w-0">
                       <span className="block font-medium">
-                        {REPORT_EXPENSE_LABELS[expense.type]}
+                        {expenseTitle(expense)}
                       </span>
                       <span className="mt-0.5 block truncate text-sm text-muted-foreground">
                         {expenseDetail(expense, isSingleDay)}
@@ -711,13 +746,24 @@ export function ReportBoard({ data }: { data: ReportData }) {
                   </button>
                 ))}
                 {view.expenses.length === 0 ? (
-                  <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-                    {isSingleDay
-                      ? view.from === today
-                        ? "No expenses logged today."
-                        : "No expenses logged on this date."
-                      : "No expenses in this period."}
-                  </p>
+                  <div className="px-4 py-6 text-center">
+                    <p className="text-sm text-muted-foreground">
+                      {isSingleDay
+                        ? view.from === today
+                          ? "No expenses logged today."
+                          : "No expenses logged on this date."
+                        : "No expenses in this period."}
+                    </p>
+                    {isSingleDay && !loading ? (
+                      <button
+                        type="button"
+                        onClick={() => setLogOpen(true)}
+                        className="mt-3 inline-flex min-h-10 items-center justify-center bg-muted px-3 text-sm font-medium text-foreground"
+                      >
+                        Log an expense
+                      </button>
+                    ) : null}
+                  </div>
                 ) : null}
               </>
             )}
@@ -755,14 +801,13 @@ export function ReportBoard({ data }: { data: ReportData }) {
                       <div
                         className="h-full bg-foreground"
                         style={{
-                          width: `${
-                            maxCharged > 0
+                          width: `${maxCharged > 0
                               ? Math.max(
-                                  8,
-                                  (category.charged / maxCharged) * 100
-                                )
+                                8,
+                                (category.charged / maxCharged) * 100
+                              )
                               : 0
-                          }%`,
+                            }%`,
                         }}
                       />
                     </div>
@@ -832,14 +877,13 @@ export function ReportBoard({ data }: { data: ReportData }) {
                         <div
                           className="h-full bg-foreground"
                           style={{
-                            width: `${
-                              maxServiceCharged > 0
+                            width: `${maxServiceCharged > 0
                                 ? Math.max(
-                                    8,
-                                    (service.amount / maxServiceCharged) * 100
-                                  )
+                                  8,
+                                  (service.amount / maxServiceCharged) * 100
+                                )
                                 : 0
-                            }%`,
+                              }%`,
                           }}
                         />
                       </div>
@@ -968,6 +1012,13 @@ export function ReportBoard({ data }: { data: ReportData }) {
         </section>
       </div>
 
+      <ReceiptSheet
+        open={receiptOpen}
+        model={receiptModel}
+        onClose={() => setReceiptOpen(false)}
+        onCopyText={copySummaryText}
+      />
+
       <LogExpenseSheet
         open={logOpen}
         workers={view.workers}
@@ -1004,6 +1055,241 @@ export function ReportBoard({ data }: { data: ReportData }) {
         onError={setMessage}
       />
     </div>
+  )
+}
+
+const subscribeNoop = () => () => { }
+
+function getCanShareFilesSnapshot() {
+  if (
+    typeof navigator === "undefined" ||
+    typeof navigator.share !== "function" ||
+    typeof navigator.canShare !== "function" ||
+    typeof File === "undefined"
+  ) {
+    return false
+  }
+  try {
+    return navigator.canShare({
+      files: [new File([""], "receipt.png", { type: "image/png" })],
+    })
+  } catch {
+    return false
+  }
+}
+
+function ReceiptSheet({
+  open,
+  model,
+  onClose,
+  onCopyText,
+}: {
+  open: boolean
+  model: ReceiptModel
+  onClose: () => void
+  onCopyText: () => void
+}) {
+  const canShareFiles = useSyncExternalStore(
+    subscribeNoop,
+    getCanShareFilesSnapshot,
+    () => false
+  )
+  const [exporting, setExporting] = useState<"png" | "pdf" | null>(null)
+
+  async function handleExport(
+    format: "png" | "pdf",
+    mode: "auto" | "download" = "auto"
+  ) {
+    if (exporting) return
+    setExporting(format)
+    try {
+      const blob =
+        format === "png"
+          ? await createReceiptPngBlob(model)
+          : await createReceiptPdfBlob(model)
+      const filename = `${model.filenameBase}.${format}`
+      if (mode === "download") {
+        downloadBlob(blob, filename)
+        toast.success(`Receipt ${format.toUpperCase()} downloaded`)
+        return
+      }
+      const outcome = await shareOrDownloadFile(
+        blob,
+        filename,
+        `${model.carWashName} — ${model.periodLabel}`
+      )
+      if (outcome === "downloaded") {
+        toast.success(`Receipt ${format.toUpperCase()} downloaded`)
+      }
+    } catch {
+      toast.error(`Could not export ${format.toUpperCase()}.`)
+    } finally {
+      setExporting(null)
+    }
+  }
+
+  const ActionIcon = canShareFiles ? Share : Download
+
+  return (
+    <BottomSheet
+      open={open}
+      title="Receipt"
+      subtitle={model.periodLabel}
+      actionLabel="Close"
+      onAction={onClose}
+      onClose={onClose}
+      footer={
+        <div className="grid gap-2">
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              type="button"
+              className="min-h-12 w-full gap-2 text-sm"
+              disabled={exporting !== null}
+              onClick={() => handleExport("png")}
+            >
+              <ActionIcon className="size-4" aria-hidden="true" />
+              {exporting === "png"
+                ? "Preparing..."
+                : canShareFiles
+                  ? "Share PNG"
+                  : "Download PNG"}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-12 w-full gap-2 text-sm"
+              disabled={exporting !== null}
+              onClick={() => handleExport("pdf")}
+            >
+              <ActionIcon className="size-4" aria-hidden="true" />
+              {exporting === "pdf"
+                ? "Preparing..."
+                : canShareFiles
+                  ? "Share PDF"
+                  : "Download PDF"}
+            </Button>
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-0.5 text-xs text-muted-foreground">
+            {canShareFiles ? (
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={exporting !== null}
+                  onClick={() => handleExport("png", "download")}
+                  className="font-medium text-muted-foreground hover:text-foreground disabled:opacity-50"
+                >
+                  Save PNG
+                </button>
+                <button
+                  type="button"
+                  disabled={exporting !== null}
+                  onClick={() => handleExport("pdf", "download")}
+                  className="font-medium text-muted-foreground hover:text-foreground disabled:opacity-50"
+                >
+                  Save PDF
+                </button>
+              </div>
+            ) : (
+              <span />
+            )}
+            <button
+              type="button"
+              onClick={onCopyText}
+              className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground"
+            >
+              <Copy className="size-3.5" aria-hidden="true" />
+              Copy text
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <div className="bg-[#f4f5f6] p-4 dark:bg-muted">
+        <div className="mx-auto w-full max-w-sm border border-black/15 bg-white p-5 font-mono text-xs text-black">
+          <div className="border-b border-dashed border-black/20 pb-4 text-center">
+            <div className="flex justify-center">
+              <OzaLogo tone="light" className="h-5 self-center" />
+            </div>
+            <p className="mt-2.5 font-sans text-sm font-semibold tracking-tight break-words">
+              {model.carWashName}
+            </p>
+            <p className="mt-1 text-[10px] tracking-widest text-neutral-500 uppercase">
+              {model.subtitle}
+            </p>
+            <p className="mt-0.5 text-[10px] text-neutral-500">
+              {model.periodLabel}
+            </p>
+          </div>
+
+          <div className="space-y-2 border-b border-dashed border-black/20 py-3.5">
+            {model.revenueRows.map((row) => (
+              <div
+                key={row.label}
+                className={cn(
+                  "flex items-center justify-between gap-3 tabular-nums",
+                  row.emphasis === "strong"
+                    ? "font-semibold text-black"
+                    : row.emphasis === "muted"
+                      ? "text-neutral-600"
+                      : "text-neutral-900"
+                )}
+              >
+                <span className="min-w-0 truncate">{row.label}</span>
+                <span className="shrink-0">{row.value}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-2 border-b border-dashed border-black/20 py-3.5">
+            {model.summaryRows.map((row) => (
+              <div
+                key={row.label}
+                className={cn(
+                  "flex items-center justify-between gap-3 tabular-nums",
+                  row.emphasis === "strong"
+                    ? "font-semibold text-black"
+                    : row.emphasis === "muted"
+                      ? "text-neutral-600"
+                      : "text-neutral-900"
+                )}
+              >
+                <span className="min-w-0 truncate">{row.label}</span>
+                <span className="shrink-0">{row.value}</span>
+              </div>
+            ))}
+          </div>
+
+          {model.netProfit ? (
+            <div className="flex items-baseline justify-between gap-3 border-b border-dashed border-black/20 py-4 tabular-nums">
+              <span className="shrink-0 text-xs font-bold tracking-wider uppercase">
+                {model.netProfit.label}
+              </span>
+              <span className="shrink-0 text-lg font-bold">
+                {model.netProfit.value}
+              </span>
+            </div>
+          ) : null}
+
+          <div className="flex items-center justify-between gap-2 pt-3 text-[10px] text-neutral-500">
+            <span>Oza · Kigali</span>
+            <span>All amounts in RWF</span>
+          </div>
+        </div>
+      </div>
+    </BottomSheet>
+  )
+}
+
+function WhatsAppIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className="size-4 shrink-0"
+      aria-hidden="true"
+    >
+      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2Zm5.78 14.01c-.24.68-1.42 1.3-1.96 1.38-.5.08-1.13.11-1.83-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.17-4.94-4.36-.14-.19-1.18-1.57-1.18-2.99 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.77-.36.19 0 .39 0 .56.01.18.01.42-.07.66.5.24.58.82 2 .89 2.15.07.14.12.31.02.5-.1.19-.14.31-.29.48-.14.17-.3.38-.43.51-.14.14-.29.3-.13.58.17.29.74 1.22 1.59 1.98 1.09.97 2.01 1.28 2.3 1.42.29.14.46.12.63-.07.17-.19.72-.84.91-1.13.19-.29.39-.24.65-.14.27.1 1.69.8 1.98.94.29.14.48.22.55.34.07.12.07.7-.17 1.38Z" />
+    </svg>
   )
 }
 
@@ -1165,25 +1451,31 @@ function LogExpenseSheet({
   onError: (message: string) => void
 }) {
   const [type, setType] = useState<ExpenseType>("SOAP")
+  const [customName, setCustomName] = useState("")
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [workerId, setWorkerId] = useState("")
   const [pending, setPending] = useState(false)
   const parsedAmount = parseRwfInput(amount)
+  const trimmedCustomName = customName.trim()
+  const canSave =
+    parsedAmount > 0 && (type !== "OTHER" || trimmedCustomName.length > 0)
 
   useEffect(() => {
     if (!open) return
     setType("SOAP")
+    setCustomName("")
     setAmount("")
     setNote("")
     setWorkerId("")
   }, [open])
 
   async function save() {
-    if (parsedAmount <= 0) return
+    if (!canSave) return
     setPending(true)
     const result = await createExpense({
       type,
+      customName: type === "OTHER" ? trimmedCustomName : undefined,
       amount: parsedAmount,
       workerId: type === "ADVANCE" ? workerId || undefined : undefined,
       note,
@@ -1195,7 +1487,9 @@ function LogExpenseSheet({
       onError(result.error)
       return
     }
-    toast.success(`${REPORT_EXPENSE_LABELS[type]} expense logged`, {
+    const label =
+      type === "OTHER" ? trimmedCustomName : REPORT_EXPENSE_LABELS[type]
+    toast.success(`${label} expense logged`, {
       description: formatRwf(parsedAmount),
     })
     onSaved()
@@ -1212,7 +1506,7 @@ function LogExpenseSheet({
         <Button
           type="button"
           className="min-h-12 w-full text-base"
-          disabled={pending || parsedAmount <= 0}
+          disabled={pending || !canSave}
           onClick={save}
         >
           Save expense
@@ -1240,6 +1534,18 @@ function LogExpenseSheet({
             )
           })}
         </div>
+        {type === "OTHER" ? (
+          <div className="grid gap-2">
+            <Label htmlFor="expense-custom-name">Expense name</Label>
+            <Input
+              id="expense-custom-name"
+              value={customName}
+              maxLength={80}
+              placeholder="e.g. Fuel, Rent, Towels"
+              onChange={(event) => setCustomName(event.target.value)}
+            />
+          </div>
+        ) : null}
         <div className="grid gap-2">
           <Label htmlFor="expense-amount">Amount (RWF)</Label>
           <Input
@@ -1319,7 +1625,7 @@ function ExpenseDetailSheet({
       return
     }
     toast.success("Expense deleted", {
-      description: `${REPORT_EXPENSE_LABELS[expense.type]} · ${formatRwf(expense.amount)}`,
+      description: `${expenseTitle(expense)} · ${formatRwf(expense.amount)}`,
     })
     setConfirmDelete(false)
     onDeleted()
@@ -1328,7 +1634,7 @@ function ExpenseDetailSheet({
   return (
     <BottomSheet
       open={expense != null}
-      title={expense ? REPORT_EXPENSE_LABELS[expense.type] : "Expense"}
+      title={expense ? expenseTitle(expense) : "Expense"}
       actionLabel="Close"
       onAction={onClose}
       onClose={onClose}
@@ -1375,7 +1681,7 @@ function ExpenseDetailSheet({
         title="Delete this expense?"
         description={
           expense
-            ? `${REPORT_EXPENSE_LABELS[expense.type]} · ${formatRwf(expense.amount)}`
+            ? `${expenseTitle(expense)} · ${formatRwf(expense.amount)}`
             : undefined
         }
         confirmLabel="Delete expense"

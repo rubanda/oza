@@ -1,13 +1,13 @@
 import { getSettingsData } from "@/actions/settings"
+import { SettingsCategoriesBrowser } from "@/components/settings-categories-browser"
 import { PageHeader } from "@/components/site-format"
 import {
   SettingsBack,
-  SettingsGroup,
   SettingsLinkRow,
   SettingsSection,
 } from "@/components/settings-ui"
 import { DEFAULT_SIMONIZE_PRICING } from "@/lib/constants"
-import { formatAmount, formatRwf } from "@/lib/money"
+import { formatRwf } from "@/lib/money"
 import { requireCarWashSession } from "@/lib/session"
 
 export default async function SettingsCategoriesPage() {
@@ -22,24 +22,6 @@ export default async function SettingsCategoriesPage() {
         title="Wash services"
         description="Vehicles, prices, and cuts used when logging a wash."
       />
-      <SettingsSection title="Vehicles">
-        <SettingsGroup>
-          {data.categories.map((category) => (
-            <SettingsLinkRow
-              key={category.id}
-              href={`/dashboard/settings/categories/${category.id}`}
-              title={category.name}
-              detail={`Clean ${formatAmount(category.cleaningPrice)} · Wash ${formatAmount(category.basePrice)}${category.allowsSimonize ? "" : " · No Simonize"}`}
-            />
-          ))}
-          {isOwner ? (
-            <SettingsLinkRow
-              href="/dashboard/settings/categories/new"
-              title="Add category"
-            />
-          ) : null}
-        </SettingsGroup>
-      </SettingsSection>
       <SettingsSection title="Add-ons">
         <SettingsLinkRow
           href="/dashboard/settings/categories/simonize"
@@ -49,9 +31,15 @@ export default async function SettingsCategoriesPage() {
           )}
         />
       </SettingsSection>
-      {data.categories.length === 0 && !isOwner ? (
-        <p className="text-sm text-muted-foreground">No categories yet.</p>
-      ) : null}
+      <section className="flex flex-col gap-2">
+        <h2 className="px-1 text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
+          Vehicles ({data.categories.length})
+        </h2>
+        <SettingsCategoriesBrowser
+          categories={data.categories}
+          isOwner={isOwner}
+        />
+      </section>
     </div>
   )
 }

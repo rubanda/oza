@@ -139,6 +139,11 @@ export const DEFAULT_EQUIPMENT = [
 export const DEFAULT_CATEGORIES = [
   {
     name: "Small Car",
+    make: "",
+    model: "",
+    sizeCategory: "SMALL" as const,
+    typicalCapacityOrBody: "",
+    vehicleType: "",
     basePrice: 4000,
     ownerCutAmount: 2000,
     workerDefaultShare: 2000,
@@ -149,6 +154,11 @@ export const DEFAULT_CATEGORIES = [
   },
   {
     name: "SUV",
+    make: "",
+    model: "",
+    sizeCategory: "MIDDLE" as const,
+    typicalCapacityOrBody: "",
+    vehicleType: "",
     basePrice: 5000,
     ownerCutAmount: 2500,
     workerDefaultShare: 2500,
@@ -159,6 +169,11 @@ export const DEFAULT_CATEGORIES = [
   },
   {
     name: "Big Truck",
+    make: "",
+    model: "",
+    sizeCategory: "BIG" as const,
+    typicalCapacityOrBody: "",
+    vehicleType: "",
     basePrice: 8000,
     ownerCutAmount: 4000,
     workerDefaultShare: 4000,

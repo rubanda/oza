@@ -112,4 +112,56 @@ describe("database migrations", () => {
 
     expect(job?.ownerExpectedCut).toBe(1800)
   })
+
+  it("seeds all 101 vehicle catalog entries with extra columns idempotently", async () => {
+    const catalogSql = await (
+      await import("node:fs/promises")
+    ).readFile(
+      new URL("../drizzle/0004_vehicle_catalog_columns.sql", import.meta.url),
+      "utf8"
+    )
+    const { Pool } = await import("pg")
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL })
+    const statements = catalogSql
+      .split("--> statement-breakpoint")
+      .map((s) => s.trim())
+      .filter(Boolean)
+
+    for (const stmt of statements) {
+      await pool.query(stmt)
+    }
+    for (const stmt of statements) {
+      await pool.query(stmt)
+    }
+    await pool.end()
+
+    const rows = await db
+      .select()
+      .from(vehicleCategories)
+      .where(eq(vehicleCategories.carWashId, carWashId))
+
+    // 1 generic "Small Car" created in the previous test + 101 catalog rows
+    expect(rows.length).toBe(102)
+
+    const smallCar = rows.find((row) => row.name === "Small Car")
+    expect(smallCar?.sizeCategory).toBe("SMALL")
+
+    const corolla = rows.find((row) => row.name === "Toyota Corolla")
+    expect(corolla?.make).toBe("Toyota")
+    expect(corolla?.model).toBe("Corolla")
+    expect(corolla?.sizeCategory).toBe("SMALL")
+    expect(corolla?.typicalCapacityOrBody).toBe("Sedan / Hatchback")
+    expect(corolla?.vehicleType).toBe("Passenger Car")
+    // Inherits existing Small Car price (3000)
+    expect(corolla?.basePrice).toBe(3000)
+
+    const coaster = rows.find((row) => row.name === "Toyota Coaster")
+    expect(coaster?.allowsSimonize).toBe(false)
+
+    const tanker = rows.find(
+      (row) => row.name === "Sinotruk HOWO Fuel / Water Tanker"
+    )
+    expect(tanker?.typicalCapacityOrBody).toBe("15,000-30,000 L")
+    expect(tanker?.allowsSimonize).toBe(false)
+  }, 20000)
 })

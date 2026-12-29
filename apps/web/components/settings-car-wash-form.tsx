@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
@@ -20,21 +20,31 @@ export function SettingsCarWashForm({
   }
   isOwner: boolean
 }) {
+  const [name, setName] = useState(carWash.name)
+  const [location, setLocation] = useState(carWash.location)
+  const [defaultSettlementMode, setDefaultSettlementMode] = useState(
+    carWash.defaultSettlementMode
+  )
   const [message, setMessage] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+
+  useEffect(() => {
+    setName(carWash.name)
+    setLocation(carWash.location)
+    setDefaultSettlementMode(carWash.defaultSettlementMode)
+  }, [carWash.name, carWash.location, carWash.defaultSettlementMode])
 
   return (
     <form
       className="grid gap-3"
-      action={async (formData) => {
+      onSubmit={async (event) => {
+        event.preventDefault()
         if (!isOwner) return
         setPending(true)
         const result = await updateCarWash({
-          name: String(formData.get("name") ?? ""),
-          location: String(formData.get("location") ?? ""),
-          defaultSettlementMode: String(
-            formData.get("defaultSettlementMode") ?? "PAY_AT_COUNTER"
-          ),
+          name,
+          location,
+          defaultSettlementMode,
         })
         setPending(false)
         if (!result.ok) {
@@ -51,7 +61,8 @@ export function SettingsCarWashForm({
         <Input
           id="name"
           name="name"
-          defaultValue={carWash.name}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
           disabled={!isOwner}
         />
       </div>
@@ -60,7 +71,8 @@ export function SettingsCarWashForm({
         <Input
           id="location"
           name="location"
-          defaultValue={carWash.location}
+          value={location}
+          onChange={(event) => setLocation(event.target.value)}
           disabled={!isOwner}
         />
       </div>
@@ -69,7 +81,12 @@ export function SettingsCarWashForm({
         <Select
           id="defaultSettlementMode"
           name="defaultSettlementMode"
-          defaultValue={carWash.defaultSettlementMode}
+          value={defaultSettlementMode}
+          onChange={(event) =>
+            setDefaultSettlementMode(
+              event.target.value as "OWNER_CUT" | "PAY_AT_COUNTER"
+            )
+          }
           disabled={!isOwner}
         >
           {SETTLEMENT_MODES.map((mode) => (
@@ -78,6 +95,11 @@ export function SettingsCarWashForm({
             </option>
           ))}
         </Select>
+        <p className="text-sm text-muted-foreground">
+          {defaultSettlementMode === "OWNER_CUT"
+            ? "Worker collects from the customer and remits the owner's cut. Applies to all new washes for this car wash."
+            : "Customer pays at the counter and you pay the worker's share. Applies to all new washes for this car wash."}
+        </p>
       </div>
       {message ? <p className="text-sm">{message}</p> : null}
       {isOwner ? (

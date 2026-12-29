@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const refresh = vi.fn()
 const prefetch = vi.fn()
 const createWashJob = vi.fn()
+const quickCreateVehicleCategory = vi.fn()
 const fetchMock = vi.fn()
 
 vi.mock("next/navigation", () => ({
@@ -19,8 +20,14 @@ vi.mock("next/navigation", () => ({
   }),
 }))
 
+vi.mock("@/actions/settings", () => ({
+  quickCreateVehicleCategory: (...args: unknown[]) =>
+    quickCreateVehicleCategory(...args),
+}))
+
 vi.mock("@/actions/wash-jobs", () => ({
   createWashJob: (...args: unknown[]) => createWashJob(...args),
+  searchVehiclesByPlate: async () => [],
 }))
 
 import { NewWashForm } from "./new-wash-form"
@@ -234,16 +241,86 @@ describe("NewWashForm", () => {
     ).toBeTruthy()
   })
 
-  it("supports searching vehicles in the More vehicles sheet when there are more than 6", async () => {
+  it("supports searching vehicles by make, body, type, and size in the More vehicles sheet", async () => {
     const user = userEvent.setup()
     const models = [
-      { ...smallCar, id: "m1", name: "Prius", uses: 10 },
-      { ...smallCar, id: "m2", name: "RAV4", uses: 9 },
-      { ...smallCar, id: "m3", name: "Sorento", uses: 8 },
-      { ...smallCar, id: "m4", name: "Hyundai", uses: 7 },
-      { ...smallCar, id: "m5", name: "Corolla", uses: 6 },
-      { ...smallCar, id: "m6", name: "Hilux", uses: 5 },
-      { ...bigTruck, id: "m7", name: "Fuso Truck", uses: 1 },
+      {
+        ...smallCar,
+        id: "m1",
+        name: "Toyota Prius",
+        make: "Toyota",
+        model: "Prius",
+        sizeCategory: "SMALL" as const,
+        typicalCapacityOrBody: "Hybrid Hatchback",
+        vehicleType: "Passenger Car",
+        uses: 10,
+      },
+      {
+        ...smallCar,
+        id: "m2",
+        name: "Toyota RAV4",
+        make: "Toyota",
+        model: "RAV4",
+        sizeCategory: "MIDDLE" as const,
+        typicalCapacityOrBody: "SUV / Crossover",
+        vehicleType: "SUV",
+        uses: 9,
+      },
+      {
+        ...smallCar,
+        id: "m3",
+        name: "Kia Sorento",
+        make: "Kia",
+        model: "Sorento",
+        sizeCategory: "MIDDLE" as const,
+        typicalCapacityOrBody: "Mid-size SUV",
+        vehicleType: "SUV",
+        uses: 8,
+      },
+      {
+        ...smallCar,
+        id: "m4",
+        name: "Hyundai Tucson",
+        make: "Hyundai",
+        model: "Tucson",
+        sizeCategory: "MIDDLE" as const,
+        typicalCapacityOrBody: "SUV / Crossover",
+        vehicleType: "SUV",
+        uses: 7,
+      },
+      {
+        ...smallCar,
+        id: "m5",
+        name: "Toyota Corolla",
+        make: "Toyota",
+        model: "Corolla",
+        sizeCategory: "SMALL" as const,
+        typicalCapacityOrBody: "Sedan / Hatchback",
+        vehicleType: "Passenger Car",
+        uses: 6,
+      },
+      {
+        ...smallCar,
+        id: "m6",
+        name: "Toyota Hilux",
+        make: "Toyota",
+        model: "Hilux",
+        sizeCategory: "MIDDLE" as const,
+        typicalCapacityOrBody: "Pickup Truck",
+        vehicleType: "Pickup",
+        uses: 5,
+      },
+      {
+        ...bigTruck,
+        id: "m7",
+        name: "Sinotruk HOWO 6x4 Tipper",
+        make: "Sinotruk",
+        model: "HOWO 6x4 Tipper",
+        sizeCategory: "BIG" as const,
+        typicalCapacityOrBody: "25-30 ton",
+        vehicleType: "Heavy Dump / Tipper",
+        uses: 1,
+      },
     ]
 
     render(
@@ -261,12 +338,27 @@ describe("NewWashForm", () => {
     await user.click(screen.getByRole("button", { name: /More \(4\)/ }))
 
     const dialog = screen.getByRole("dialog", { name: "Vehicle" })
-    const search = within(dialog).getByPlaceholderText("Search 7 vehicles...")
-    await user.type(search, "Hyundai")
-
-    expect(within(dialog).getByRole("button", { name: /Hyundai/ })).toBeTruthy()
     expect(
-      within(dialog).queryByRole("button", { name: /Fuso Truck/ })
+      within(dialog).queryByText("25-30 ton · Heavy Dump / Tipper")
+    ).toBeNull()
+
+    await user.click(within(dialog).getByRole("tab", { name: "Big" }))
+    expect(
+      within(dialog).getByRole("button", { name: /Sinotruk HOWO 6x4 Tipper/ })
+    ).toBeTruthy()
+    expect(within(dialog).queryByRole("button", { name: /Toyota Prius/ })).toBeNull()
+
+    await user.click(within(dialog).getByRole("tab", { name: "All" }))
+    const search = within(dialog).getByPlaceholderText(
+      "Search 7 vehicles by make, model, or type..."
+    )
+    await user.type(search, "dump")
+
+    expect(
+      within(dialog).getByRole("button", { name: /Sinotruk HOWO 6x4 Tipper/ })
+    ).toBeTruthy()
+    expect(
+      within(dialog).queryByRole("button", { name: /Hyundai Tucson/ })
     ).toBeNull()
   })
 
@@ -315,24 +407,57 @@ describe("NewWashForm", () => {
     )
   })
 
-  it("applies a typed known plate without requiring an autocomplete click", async () => {
+  it("quick-creates a missing vehicle inline on 0 matches, selects it, and submits a wash with it", async () => {
     const user = userEvent.setup()
-    fetchMock.mockResolvedValue({
+    quickCreateVehicleCategory.mockResolvedValue({
       ok: true,
-      json: async () => [
-        {
-          id: "veh-1",
-          plate: "RAB127V",
-          categoryId: "cat-2",
-          visitCount: 3,
-          categoryName: "Big Truck",
-        },
-      ],
+      data: {
+        id: "cat-belta",
+        name: "Toyota Belta",
+        make: "",
+        model: "",
+        sizeCategory: "MIDDLE",
+        typicalCapacityOrBody: "",
+        vehicleType: "",
+        basePrice: 5500,
+        ownerCutAmount: 2750,
+        workerDefaultShare: 2750,
+        cleaningPrice: 4500,
+        cleaningOwnerCut: 2250,
+        cleaningWorkerShare: 2250,
+        allowsSimonize: true,
+      },
     })
+    createWashJob.mockResolvedValue({
+      ok: true,
+      data: { washJobId: "job-belta", plate: "RAG600F" },
+    })
+
+    const models = [
+      { ...smallCar, id: "m1", name: "Toyota Prius", sizeCategory: "SMALL" as const, uses: 10 },
+      { ...smallCar, id: "m2", name: "Small Car", sizeCategory: "SMALL" as const, uses: 9 },
+      {
+        ...smallCar,
+        id: "m3",
+        name: "SUV",
+        sizeCategory: "MIDDLE" as const,
+        basePrice: 5500,
+        ownerCutAmount: 2750,
+        workerDefaultShare: 2750,
+        cleaningPrice: 4500,
+        cleaningOwnerCut: 2250,
+        cleaningWorkerShare: 2250,
+        uses: 8,
+      },
+      { ...smallCar, id: "m4", name: "Hyundai Tucson", sizeCategory: "MIDDLE" as const, uses: 7 },
+      { ...smallCar, id: "m5", name: "Toyota Corolla", sizeCategory: "SMALL" as const, uses: 6 },
+      { ...smallCar, id: "m6", name: "Toyota Hilux", sizeCategory: "MIDDLE" as const, uses: 5 },
+      { ...bigTruck, id: "m7", name: "Big Truck", sizeCategory: "BIG" as const, uses: 1 },
+    ]
 
     render(
       <NewWashForm
-        categories={[smallCar, bigTruck]}
+        categories={models}
         workers={[baseWorker]}
         recentVehicles={[]}
         suggestedWorkerIds={["worker-1"]}
@@ -340,14 +465,184 @@ describe("NewWashForm", () => {
       />
     )
 
-    await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAB127V")
+    await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAG600F")
+    await user.click(screen.getByRole("button", { name: /More \(4\)/ }))
 
-    await waitFor(() => {
-      expect(
-        screen.getByRole("button", { name: /Start Wash · 8,000 RWF/ })
-      ).toBeTruthy()
+    const dialog = screen.getByRole("dialog", { name: "Vehicle" })
+    const search = within(dialog).getByPlaceholderText(
+      "Search 7 vehicles by make, model, or type..."
+    )
+
+    // Partial match must NOT show quick-add
+    await user.type(search, "Toyota")
+    expect(within(dialog).queryByText("Not in list")).toBeNull()
+
+    // 0 matches across all sizes shows inline quick-add
+    await user.clear(search)
+    await user.type(search, "  Toyota   Belta  ")
+    expect(within(dialog).getByText("Not in list")).toBeTruthy()
+    expect(
+      (
+        within(dialog).getByRole("button", {
+          name: "Select a size",
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true)
+
+    await user.click(within(dialog).getByRole("radio", { name: /Middle/ }))
+    expect(
+      within(dialog).getByRole("radio", { name: /Wash 5,500 · Clean 4,500 RWF/ })
+    ).toBeTruthy()
+    await user.click(
+      within(dialog).getByRole("button", { name: 'Add "Toyota Belta"' })
+    )
+
+    expect(quickCreateVehicleCategory).toHaveBeenCalledWith({
+      name: "Toyota Belta",
+      sizeCategory: "MIDDLE",
     })
-    expect(screen.getByText("Returning car · 3 previous visits")).toBeTruthy()
-    expect(screen.queryByRole("switch", { name: /Add Simonize/ })).toBeNull()
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Vehicle" })).toBeNull()
+    )
+    expect(
+      screen.getByRole("radio", { name: /Toyota Belta/ }).getAttribute(
+        "aria-checked"
+      )
+    ).toBe("true")
+
+    await user.click(screen.getByRole("button", { name: /Aline Uwase/ }))
+    await user.click(
+      screen.getByRole("button", { name: /Start Wash · 5,500 RWF/ })
+    )
+
+    expect(createWashJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        categoryId: "cat-belta",
+        chargedAmount: 5500,
+      })
+    )
+  })
+
+  it("guards against duplicates hidden by size filter and pre-selects active size tab on true 0 matches", async () => {
+    const user = userEvent.setup()
+    const models = [
+      { ...smallCar, id: "m1", name: "Toyota Prius", sizeCategory: "SMALL" as const, uses: 10 },
+      { ...smallCar, id: "m2", name: "Small Car", sizeCategory: "SMALL" as const, uses: 9 },
+      { ...smallCar, id: "m3", name: "SUV", sizeCategory: "MIDDLE" as const, uses: 8 },
+      { ...smallCar, id: "m4", name: "Toyota Hilux", sizeCategory: "MIDDLE" as const, uses: 7 },
+      { ...smallCar, id: "m5", name: "Toyota Corolla", sizeCategory: "SMALL" as const, uses: 6 },
+      { ...smallCar, id: "m6", name: "Hyundai Tucson", sizeCategory: "MIDDLE" as const, uses: 5 },
+      { ...bigTruck, id: "m7", name: "Big Truck", sizeCategory: "BIG" as const, uses: 1 },
+    ]
+
+    render(
+      <NewWashForm
+        categories={models}
+        workers={[baseWorker]}
+        recentVehicles={[]}
+        suggestedWorkerIds={["worker-1"]}
+        defaultSettlementMode="PAY_AT_COUNTER"
+      />
+    )
+
+    await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAH700G")
+    await user.click(screen.getByRole("button", { name: /More \(4\)/ }))
+
+    const dialog = screen.getByRole("dialog", { name: "Vehicle" })
+    await user.click(within(dialog).getByRole("tab", { name: "Small" }))
+    const search = within(dialog).getByPlaceholderText(
+      "Search 7 vehicles by make, model, or type..."
+    )
+    await user.type(search, "Hilux")
+
+    expect(within(dialog).queryByText("Not in list")).toBeNull()
+    expect(
+      within(dialog).getByText("Found 1 match in other sizes.")
+    ).toBeTruthy()
+    await user.click(within(dialog).getByRole("button", { name: "Show all sizes" }))
+    expect(
+      within(dialog).getByRole("button", { name: /Toyota Hilux/ })
+    ).toBeTruthy()
+
+    // Active Big tab pre-selects Big when 0 matches exist across all sizes
+    await user.click(within(dialog).getByRole("tab", { name: "Big" }))
+    await user.clear(search)
+    await user.type(search, "Scania R500")
+    expect(
+      within(dialog)
+        .getByRole("radio", { name: /Big/ })
+        .getAttribute("aria-checked")
+    ).toBe("true")
+    expect(
+      (
+        within(dialog).getByRole("button", {
+          name: 'Add "Scania R500"',
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(false)
+  })
+
+  it("uses the updated defaultSettlementMode prop and shows it read-only in Customize pricing", async () => {
+    const user = userEvent.setup()
+    createWashJob.mockResolvedValue({
+      ok: true,
+      data: { washJobId: "job-owner-cut", plate: "RAI800H" },
+    })
+
+    const { rerender } = render(
+      <NewWashForm
+        categories={[smallCar]}
+        workers={[baseWorker]}
+        recentVehicles={[]}
+        suggestedWorkerIds={["worker-1"]}
+        defaultSettlementMode="PAY_AT_COUNTER"
+      />
+    )
+
+    rerender(
+      <NewWashForm
+        categories={[smallCar]}
+        workers={[baseWorker]}
+        recentVehicles={[]}
+        suggestedWorkerIds={["worker-1"]}
+        defaultSettlementMode="OWNER_CUT"
+      />
+    )
+
+    await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAI800H")
+    await waitForPlateLookup()
+    expect(screen.getByText(/Owner's cut/)).toBeTruthy()
+
+    await user.click(screen.getByRole("button", { name: /Customize/ }))
+    const dialog = screen.getByRole("dialog", { name: "Customize pricing" })
+    expect(within(dialog).getByText("Owner's cut")).toBeTruthy()
+    expect(
+      within(dialog).getByText("Set in Company settings for all washes")
+    ).toBeTruthy()
+    expect(
+      within(dialog).queryByRole("button", { name: "Pay at counter" })
+    ).toBeNull()
+
+    const charged = within(dialog).getByLabelText("Charged amount (RWF)")
+    const workerShare = within(dialog).getByLabelText("Worker share (RWF)")
+    await user.clear(charged)
+    await user.type(charged, "6000")
+    await user.clear(workerShare)
+    await user.type(workerShare, "2500")
+    await user.click(within(dialog).getByRole("button", { name: "Apply" }))
+
+    await user.click(screen.getByRole("button", { name: /Aline Uwase/ }))
+    await user.click(
+      screen.getByRole("button", { name: /Start Wash · 6,000 RWF/ })
+    )
+
+    expect(createWashJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        settlementMode: "OWNER_CUT",
+        chargedAmount: 6000,
+        ownerExpectedCut: 3500,
+        workerShares: [{ workerId: "worker-1", shareAmount: 2500 }],
+      })
+    )
   })
 })

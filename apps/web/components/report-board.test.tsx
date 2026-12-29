@@ -46,6 +46,7 @@ vi.mock("@/actions/workers", () => ({
 import { ReportBoard } from "./report-board"
 import {
   addKigaliDays,
+  formatKigaliWeekdayDate,
   kigaliToday,
   lastKigaliDays,
   type ReportRange,
@@ -56,7 +57,8 @@ const today = kigaliToday()
 function reportData(
   expenses: {
     id: string
-    type: "SOAP"
+    type: "SOAP" | "OTHER"
+    customName?: string
     amount: number
     note: string
     workerId: string | null
@@ -140,7 +142,7 @@ describe("ReportBoard expenses", () => {
     createExpense.mockResolvedValue({ ok: true })
     render(<ReportBoard data={reportData()} />)
 
-    await user.click(screen.getByRole("button", { name: "+ Log" }))
+    await user.click(screen.getByRole("button", { name: "Expense" }))
     await user.type(screen.getByLabelText("Amount (RWF)"), "500")
     await user.click(screen.getByRole("button", { name: "Save expense" }))
 
@@ -180,6 +182,95 @@ describe("ReportBoard expenses", () => {
 
     await user.click(screen.getByRole("button", { name: "Cancel" }))
     expect(deleteExpense).not.toHaveBeenCalled()
+  })
+
+  it("requires and saves a custom expense name when Other is selected", async () => {
+    const user = userEvent.setup()
+    const toastSuccess = vi.spyOn(toast, "success")
+    createExpense.mockResolvedValue({ ok: true })
+    render(<ReportBoard data={reportData()} />)
+
+    await user.click(screen.getByRole("button", { name: "Expense" }))
+    await user.click(screen.getByRole("button", { name: "Other" }))
+
+    const nameInput = screen.getByLabelText("Expense name")
+    const saveButton = screen.getByRole("button", {
+      name: "Save expense",
+    }) as HTMLButtonElement
+
+    await user.type(screen.getByLabelText("Amount (RWF)"), "2000")
+    expect(saveButton.disabled).toBe(true)
+
+    await user.type(nameInput, "Fuel")
+    expect(saveButton.disabled).toBe(false)
+
+    await user.click(saveButton)
+
+    expect(createExpense).toHaveBeenCalledWith({
+      type: "OTHER",
+      customName: "Fuel",
+      amount: 2000,
+      workerId: undefined,
+      note: "",
+      occurredOn: today,
+    })
+    expect(toastSuccess).toHaveBeenCalledWith("Fuel expense logged", {
+      description: "2,000 RWF",
+    })
+  })
+
+  it("displays custom names for Other expenses and falls back to Other when empty", async () => {
+    const user = userEvent.setup()
+    render(
+      <ReportBoard
+        data={reportData([
+          {
+            id: "exp-custom",
+            type: "OTHER",
+            customName: "Fuel",
+            amount: 3000,
+            note: "Generator",
+            workerId: null,
+            occurredOn: today,
+            createdAt: `${today}T09:00:00.000Z`,
+          },
+          {
+            id: "exp-fallback",
+            type: "OTHER",
+            customName: "",
+            amount: 1000,
+            note: "Misc",
+            workerId: null,
+            occurredOn: today,
+            createdAt: `${today}T09:30:00.000Z`,
+          },
+        ])}
+      />
+    )
+
+    expect(screen.getByText("Fuel")).toBeTruthy()
+    expect(screen.getByText("Other")).toBeTruthy()
+
+    await user.click(screen.getByRole("button", { name: /Fuel/ }))
+    expect(screen.getByRole("dialog", { name: "Fuel" })).toBeTruthy()
+  })
+
+  it("hides the Expense action on multi-day ranges while keeping Receipt and WhatsApp", () => {
+    const week = lastKigaliDays(7, today)
+    render(
+      <ReportBoard
+        data={reportData([], {
+          range: "1w",
+          from: week.from,
+          to: week.to,
+        })}
+      />
+    )
+
+    expect(screen.queryByRole("button", { name: "Expense" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Log an expense" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Receipt" })).toBeTruthy()
+    expect(screen.getByRole("link", { name: /WhatsApp/i })).toBeTruthy()
   })
 })
 
@@ -503,5 +594,241 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
     expect(toastSuccess).toHaveBeenCalledWith("Eric Niyonsenga settled", {
       description: "8,000 RWF collected",
     })
+  })
+
+  it("renders a WhatsApp share link with a compact monospace table for owners", () => {
+    render(
+      <ReportBoard
+        data={{
+          ...reportData([
+            {
+              id: "exp-1",
+              type: "SOAP",
+              amount: 1500,
+              note: "5L detergent",
+              workerId: null,
+              occurredOn: today,
+              createdAt: `${today}T09:00:00.000Z`,
+            },
+          ]),
+          isOwner: true,
+          totals: {
+            cars: 3,
+            cash: 6000,
+            mobileMoney: 3000,
+            creditCollected: 0,
+            remittedCollected: 0,
+            pendingRemittances: 0,
+            unpaidCounter: 0,
+            expenses: 1500,
+            gross: 18000,
+            workerEarnings: 9000,
+            ownerCut: 9000,
+            ownerCollected: 9000,
+            netOwnerProfit: 7500,
+          },
+        }}
+      />
+    )
+
+    const link = screen.getByRole("link", { name: /WhatsApp/i })
+    const href = link.getAttribute("href") ?? ""
+    expect(href.startsWith("https://wa.me/?text=")).toBe(true)
+    expect(link.getAttribute("target")).toBe("_blank")
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer")
+
+    const text = new URL(href).searchParams.get("text") ?? ""
+    expect(text).toContain("*Oza Pilot Kigali*")
+    expect(text).toContain(formatKigaliWeekdayDate(today))
+    expect(text).toContain("```")
+    expect(text).toMatch(/Cars\s+\|\s+3/)
+    expect(text).toMatch(/Total income\s+\|\s+9,000 RWF/)
+    expect(text).not.toContain("Gross")
+    expect(text).toMatch(/Total expense\s+\|\s+1,500 RWF/)
+    expect(text).toMatch(/Net\s+\|\s+7,500 RWF/)
+    expect(text).not.toContain("Payments")
+    expect(text).not.toContain("By vehicle")
+    expect(text).not.toContain("By service")
+    expect(text).not.toContain("5L detergent")
+  })
+
+  it("encodes the selected past date when sharing a previous day report", () => {
+    const yesterday = addKigaliDays(today, -1)
+    render(
+      <ReportBoard
+        data={{
+          ...reportData([], { range: "today", from: yesterday, to: yesterday }),
+          totals: {
+            cars: 2,
+            cash: 5000,
+            mobileMoney: 0,
+            creditCollected: 0,
+            remittedCollected: 0,
+            pendingRemittances: 0,
+            unpaidCounter: 0,
+            expenses: 0,
+            gross: 10000,
+            workerEarnings: 5000,
+            ownerCut: 5000,
+            ownerCollected: 5000,
+            netOwnerProfit: 5000,
+          },
+        }}
+      />
+    )
+
+    const link = screen.getByRole("link", { name: /WhatsApp/i })
+    const text =
+      new URL(link.getAttribute("href") ?? "").searchParams.get("text") ?? ""
+    expect(text).toContain(formatKigaliWeekdayDate(yesterday))
+    expect(text).toMatch(/Total income\s+\|\s+5,000 RWF/)
+    expect(text).toMatch(/Net\s+\|\s+5,000 RWF/)
+  })
+
+  it("omits Net from the WhatsApp share table for managers", () => {
+    render(
+      <ReportBoard
+        data={{
+          ...reportData(),
+          isOwner: false,
+          totals: {
+            cars: 4,
+            cash: 6000,
+            mobileMoney: 4000,
+            creditCollected: 0,
+            remittedCollected: 0,
+            pendingRemittances: 0,
+            unpaidCounter: 0,
+            expenses: 2500,
+            gross: 20000,
+            workerEarnings: 10000,
+            ownerCut: 10000,
+            ownerCollected: 10000,
+            netOwnerProfit: 7500,
+          },
+        }}
+      />
+    )
+
+    const link = screen.getByRole("link", { name: /WhatsApp/i })
+    const text =
+      new URL(link.getAttribute("href") ?? "").searchParams.get("text") ?? ""
+    expect(text).toMatch(/Cars\s+\|\s+4/)
+    expect(text).toMatch(/Gross\s+\|\s+20,000 RWF/)
+    expect(text).toMatch(/Total expense\s+\|\s+2,500 RWF/)
+    expect(text).not.toContain("Total income")
+    expect(text).not.toContain("Net")
+    expect(text).not.toContain("7,500 RWF")
+  })
+
+  it("opens the Receipt preview sheet with owner breakdown and Download PNG/PDF actions on desktop", async () => {
+    const user = userEvent.setup()
+    render(
+      <ReportBoard
+        data={{
+          ...reportData(),
+          isOwner: true,
+          totals: {
+            cars: 10,
+            cash: 28500,
+            mobileMoney: 0,
+            creditCollected: 0,
+            remittedCollected: 8000,
+            pendingRemittances: 0,
+            unpaidCounter: 0,
+            expenses: 1000,
+            gross: 60000,
+            workerEarnings: 23500,
+            ownerCut: 36500,
+            ownerCollected: 36500,
+            netOwnerProfit: 35500,
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole("button", { name: "Receipt" }))
+
+    const dialog = screen.getByRole("dialog", { name: "Receipt" })
+    expect(dialog).toBeTruthy()
+    expect(dialog.textContent).toContain("DAILY CLOSE REPORT")
+    expect(dialog.textContent).toContain("Worker payouts")
+    expect(dialog.textContent).toContain("−23,500 RWF")
+    expect(dialog.textContent).toContain("Total expense")
+    expect(dialog.textContent).toContain("−1,000 RWF")
+    expect(dialog.textContent).toContain("Net profit")
+    expect(screen.getByRole("button", { name: "Download PNG" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Download PDF" })).toBeTruthy()
+  })
+
+  it("shows Share PNG/PDF and Save PNG/PDF inside the Receipt sheet when file sharing is supported", async () => {
+    const user = userEvent.setup()
+    const originalShare = navigator.share
+    const originalCanShare = navigator.canShare
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: vi.fn().mockResolvedValue(undefined),
+    })
+    Object.defineProperty(navigator, "canShare", {
+      configurable: true,
+      value: vi.fn().mockReturnValue(true),
+    })
+
+    try {
+      render(<ReportBoard data={reportData()} />)
+      await user.click(screen.getByRole("button", { name: "Receipt" }))
+
+      expect(screen.getByRole("button", { name: "Share PNG" })).toBeTruthy()
+      expect(screen.getByRole("button", { name: "Share PDF" })).toBeTruthy()
+      expect(screen.getByRole("button", { name: "Save PNG" })).toBeTruthy()
+      expect(screen.getByRole("button", { name: "Save PDF" })).toBeTruthy()
+    } finally {
+      Object.defineProperty(navigator, "share", {
+        configurable: true,
+        value: originalShare,
+      })
+      Object.defineProperty(navigator, "canShare", {
+        configurable: true,
+        value: originalCanShare,
+      })
+    }
+  })
+
+  it("hides Total income and Net profit inside the Receipt sheet for managers", async () => {
+    const user = userEvent.setup()
+    render(
+      <ReportBoard
+        data={{
+          ...reportData(),
+          isOwner: false,
+          totals: {
+            cars: 10,
+            cash: 28500,
+            mobileMoney: 0,
+            creditCollected: 0,
+            remittedCollected: 8000,
+            pendingRemittances: 0,
+            unpaidCounter: 0,
+            expenses: 1000,
+            gross: 60000,
+            workerEarnings: 23500,
+            ownerCut: 36500,
+            ownerCollected: 36500,
+            netOwnerProfit: 35500,
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole("button", { name: "Receipt" }))
+
+    const dialog = screen.getByRole("dialog", { name: "Receipt" })
+    expect(dialog.textContent).toContain("Cars")
+    expect(dialog.textContent).toContain("Gross")
+    expect(dialog.textContent).toContain("Worker payouts")
+    expect(dialog.textContent).toContain("Total expense")
+    expect(dialog.textContent).not.toContain("Total income")
+    expect(dialog.textContent).not.toContain("Net profit")
+    expect(dialog.textContent).not.toContain("35,500 RWF")
   })
 })

@@ -6,11 +6,11 @@ import { z } from "zod"
 import { db } from "@/db"
 import { carWashes, equipment, user, vehicleCategories } from "@/db/schema"
 import { fail, ok } from "@/lib/action-result"
-import { DEFAULT_CATEGORIES } from "@/lib/constants"
 import { defaultEquipmentRows } from "@/lib/equipment"
 import { createId } from "@/lib/ids"
 import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireSession } from "@/lib/session"
+import { defaultVehicleCategoryRows } from "@/lib/vehicle-catalog"
 
 const onboardingSchema = z.object({
   name: z.string().trim().min(2).max(80),
@@ -47,13 +47,9 @@ export async function completeOnboarding(input: unknown) {
       })
       .where(eq(user.id, session.user.id))
 
-    await tx.insert(vehicleCategories).values(
-      DEFAULT_CATEGORIES.map((category) => ({
-        id: createId(),
-        carWashId,
-        ...category,
-      }))
-    )
+    await tx
+      .insert(vehicleCategories)
+      .values(defaultVehicleCategoryRows(carWashId))
 
     await tx.insert(equipment).values(defaultEquipmentRows(carWashId))
   })
