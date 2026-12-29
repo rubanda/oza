@@ -182,7 +182,6 @@ export function NewWashForm({
   const [categoryId, setCategoryId] = useState(defaultCategory?.id ?? "")
   const [serviceType, setServiceType] = useState<WashServiceType>("WASH")
   const [simonize, setSimonize] = useState(false)
-  const [settlementMode, setSettlementMode] = useState(defaultSettlementMode)
   const [chargedAmount, setChargedAmount] = useState(
     defaultPricing.chargedAmount
   )
@@ -210,7 +209,6 @@ export function NewWashForm({
   const [quickCreatePending, setQuickCreatePending] = useState(false)
   const [quickCreateError, setQuickCreateError] = useState<string | null>(null)
   const [workerQuery, setWorkerQuery] = useState("")
-  const [draftSettlement, setDraftSettlement] = useState(defaultSettlementMode)
   const [draftCharged, setDraftCharged] = useState(
     String(defaultPricing.chargedAmount)
   )
@@ -310,7 +308,7 @@ export function NewWashForm({
       chargedAmount,
       ownerExpectedCut,
       workerDefaultShare: servicePricing.workerDefaultShare,
-      settlementMode,
+      settlementMode: defaultSettlementMode,
       workerShareOverride: customWorkerShare,
     })
   }, [
@@ -319,7 +317,7 @@ export function NewWashForm({
     chargedAmount,
     ownerExpectedCut,
     servicePricing.workerDefaultShare,
-    settlementMode,
+    defaultSettlementMode,
     customWorkerShare,
   ])
 
@@ -328,7 +326,7 @@ export function NewWashForm({
     if (selectedWorkers.length > 0) {
       return autoShares.reduce((sum, share) => sum + share.shareAmount, 0)
     }
-    if (settlementMode === "OWNER_CUT") {
+    if (defaultSettlementMode === "OWNER_CUT") {
       return Math.max(0, chargedAmount - ownerExpectedCut)
     }
     return servicePricing.workerDefaultShare
@@ -336,7 +334,7 @@ export function NewWashForm({
     customWorkerShare,
     selectedWorkers.length,
     autoShares,
-    settlementMode,
+    defaultSettlementMode,
     chargedAmount,
     ownerExpectedCut,
     servicePricing.workerDefaultShare,
@@ -531,7 +529,6 @@ export function NewWashForm({
   applyVehicleRef.current = applyVehicle
 
   function openPricing() {
-    setDraftSettlement(settlementMode)
     setDraftCharged(String(chargedAmount))
     setDraftWorkerShare(String(effectiveWorkerTotal))
     setSheet("pricing")
@@ -548,7 +545,6 @@ export function NewWashForm({
       return
     }
     setError(null)
-    setSettlementMode(draftSettlement)
     setChargedAmount(parsedDraftCharged)
     setCustomWorkerShare(parsedDraftWorkerShare)
     setOwnerExpectedCut(parsedDraftCharged - parsedDraftWorkerShare)
@@ -563,7 +559,6 @@ export function NewWashForm({
       simonize: effectiveSimonize,
       simonizePricing,
     })
-    setDraftSettlement(defaultSettlementMode)
     setDraftCharged(String(defaults.chargedAmount))
     setDraftWorkerShare(String(defaults.workerDefaultShare))
   }
@@ -584,7 +579,7 @@ export function NewWashForm({
       simonize: effectiveSimonize,
       chargedAmount,
       ownerExpectedCut: effectiveOwnerCut,
-      settlementMode,
+      settlementMode: defaultSettlementMode,
       paymentStatus,
       workerShares: selectedWorkerIds.map((workerId) => ({
         workerId,
@@ -615,7 +610,6 @@ export function NewWashForm({
     setVisitCount(null)
     setSelectedWorkerIds([])
     setPaymentStatus("UNPAID")
-    setSettlementMode(defaultSettlementMode)
     if (defaultCategory) applyPricingFromSelection(defaultCategory, "WASH", false)
     setSheet(null)
     setCategoryQuery("")
@@ -1032,7 +1026,7 @@ export function NewWashForm({
                 <span className="block text-xs text-muted-foreground">
                   Worker {formatRwf(effectiveWorkerTotal)} · Owner{" "}
                   {formatRwf(effectiveOwnerCut)} ·{" "}
-                  {SETTLEMENT_LABELS[settlementMode]}
+                  {SETTLEMENT_LABELS[defaultSettlementMode]}
                 </span>
               </span>
               <span className="inline-flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
@@ -1350,22 +1344,13 @@ export function NewWashForm({
         }
       >
         <div className="grid gap-4">
-          <div className="grid grid-cols-2 gap-2 bg-muted p-1">
-            {(["OWNER_CUT", "PAY_AT_COUNTER"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setDraftSettlement(mode)}
-                className={cn(
-                  "min-h-12 px-3 text-sm font-medium",
-                  draftSettlement === mode
-                    ? "bg-card text-foreground dark:bg-secondary"
-                    : "text-muted-foreground"
-                )}
-              >
-                {SETTLEMENT_LABELS[mode]}
-              </button>
-            ))}
+          <div className="bg-muted px-3 py-3">
+            <p className="text-sm font-medium">
+              {SETTLEMENT_LABELS[defaultSettlementMode]}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Set in Company settings for all washes
+            </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-2">

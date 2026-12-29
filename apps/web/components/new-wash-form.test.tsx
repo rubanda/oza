@@ -581,4 +581,68 @@ describe("NewWashForm", () => {
       ).disabled
     ).toBe(false)
   })
+
+  it("uses the updated defaultSettlementMode prop and shows it read-only in Customize pricing", async () => {
+    const user = userEvent.setup()
+    createWashJob.mockResolvedValue({
+      ok: true,
+      data: { washJobId: "job-owner-cut", plate: "RAI800H" },
+    })
+
+    const { rerender } = render(
+      <NewWashForm
+        categories={[smallCar]}
+        workers={[baseWorker]}
+        recentVehicles={[]}
+        suggestedWorkerIds={["worker-1"]}
+        defaultSettlementMode="PAY_AT_COUNTER"
+      />
+    )
+
+    rerender(
+      <NewWashForm
+        categories={[smallCar]}
+        workers={[baseWorker]}
+        recentVehicles={[]}
+        suggestedWorkerIds={["worker-1"]}
+        defaultSettlementMode="OWNER_CUT"
+      />
+    )
+
+    await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAI800H")
+    await waitForPlateLookup()
+    expect(screen.getByText(/Owner's cut/)).toBeTruthy()
+
+    await user.click(screen.getByRole("button", { name: /Customize/ }))
+    const dialog = screen.getByRole("dialog", { name: "Customize pricing" })
+    expect(within(dialog).getByText("Owner's cut")).toBeTruthy()
+    expect(
+      within(dialog).getByText("Set in Company settings for all washes")
+    ).toBeTruthy()
+    expect(
+      within(dialog).queryByRole("button", { name: "Pay at counter" })
+    ).toBeNull()
+
+    const charged = within(dialog).getByLabelText("Charged amount (RWF)")
+    const workerShare = within(dialog).getByLabelText("Worker share (RWF)")
+    await user.clear(charged)
+    await user.type(charged, "6000")
+    await user.clear(workerShare)
+    await user.type(workerShare, "2500")
+    await user.click(within(dialog).getByRole("button", { name: "Apply" }))
+
+    await user.click(screen.getByRole("button", { name: /Aline Uwase/ }))
+    await user.click(
+      screen.getByRole("button", { name: /Start Wash · 6,000 RWF/ })
+    )
+
+    expect(createWashJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        settlementMode: "OWNER_CUT",
+        chargedAmount: 6000,
+        ownerExpectedCut: 3500,
+        workerShares: [{ workerId: "worker-1", shareAmount: 2500 }],
+      })
+    )
+  })
 })

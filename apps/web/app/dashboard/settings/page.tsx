@@ -2,6 +2,7 @@ import { getSettingsData } from "@/actions/settings"
 import { getTeamData } from "@/actions/team"
 import { SettingsLinkRow, SettingsSection } from "@/components/settings-ui"
 import { PageHeader } from "@/components/site-format"
+import { SETTLEMENT_LABELS } from "@/lib/constants"
 import {
   parseEnabledPaymentMethods,
   paymentMethodLabel,
@@ -51,7 +52,7 @@ export default async function SettingsPage() {
         <SettingsLinkRow
           href="/dashboard/settings/car-wash"
           title="Car wash"
-          detail={data.carWash.name}
+          detail={`${data.carWash.name} · ${SETTLEMENT_LABELS[data.carWash.defaultSettlementMode]}`}
         />
         <SettingsLinkRow
           href="/dashboard/settings/categories"
