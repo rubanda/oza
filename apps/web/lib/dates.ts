@@ -253,12 +253,25 @@ export function formatKigaliMonthDay(date: string) {
   return kigaliMonthDayFormatter.format(new Date(`${date}T12:00:00+02:00`))
 }
 
-export function elapsedLabel(startedAt: Date | string, now = Date.now()) {
+export function elapsedLabel(
+  startedAt: Date | string,
+  nowOrCompletedAt: Date | string | number = Date.now()
+) {
   const start =
     typeof startedAt === "string" ? new Date(startedAt).getTime() : startedAt.getTime()
-  const minutes = Math.max(0, Math.floor((now - start) / 60000))
+  const end =
+    typeof nowOrCompletedAt === "number"
+      ? nowOrCompletedAt
+      : typeof nowOrCompletedAt === "string"
+        ? new Date(nowOrCompletedAt).getTime()
+        : nowOrCompletedAt.getTime()
+  const minutes = Math.max(0, Math.floor((end - start) / 60000))
   if (minutes < 60) return `${minutes}m`
   const hours = Math.floor(minutes / 60)
   const rest = minutes % 60
   return `${hours}h ${rest}m`
+}
+
+export function formatKigaliDateTime(value: Date | string) {
+  return `${formatKigaliDate(value)} · ${formatKigaliTime(value)}`
 }

@@ -46,6 +46,9 @@ export type ReportAssignmentInput = {
 
 export type ReportExpenseInput = {
   amount: number
+  /** When omitted, treated as an operating expense (not an advance). */
+  type?: string
+  settledAt?: Date | string | null
 }
 
 export type ReportTotals = {
@@ -57,12 +60,42 @@ export type ReportTotals = {
   pendingRemittances: number
   unpaidCounter: number
   deferredCredit: number
+  /** Operating expenses only — advances are excluded (recovered via worker settlement). */
   expenses: number
+  /** Cash advances given in the period (tracked in worker balance, not P&L). */
+  advances: number
+  /** Unsettled advances still owed back by workers. */
+  advancesOutstanding: number
   gross: number
   workerEarnings: number
   ownerCut: number
   ownerCollected: number
   netOwnerProfit: number
+}
+
+export function isAdvanceExpense(expense: ReportExpenseInput) {
+  return expense.type === "ADVANCE"
+}
+
+/**
+ * Split expenses so advances are not double-counted against owner profit.
+ * Advances are loans recovered at settlement; operating costs reduce net.
+ */
+export function splitReportExpenses(expenses: ReportExpenseInput[]) {
+  let operating = 0
+  let advances = 0
+  let advancesOutstanding = 0
+
+  for (const expense of expenses) {
+    if (isAdvanceExpense(expense)) {
+      advances += expense.amount
+      if (!expense.settledAt) advancesOutstanding += expense.amount
+    } else {
+      operating += expense.amount
+    }
+  }
+
+  return { operating, advances, advancesOutstanding }
 }
 
 export type ReportCategoryTotal = {
@@ -256,10 +289,11 @@ export function computeReportTotals(
     }
   }
 
-  const expenseTotal = expenses.reduce(
-    (sum, expense) => sum + expense.amount,
-    0
-  )
+  const {
+    operating: expenseTotal,
+    advances,
+    advancesOutstanding,
+  } = splitReportExpenses(expenses)
 
   return {
     totals: {
@@ -272,6 +306,8 @@ export function computeReportTotals(
       unpaidCounter,
       deferredCredit,
       expenses: expenseTotal,
+      advances,
+      advancesOutstanding,
       gross,
       workerEarnings,
       ownerCut,
@@ -296,7 +332,8 @@ export function reportTotalsReconcile(totals: ReportTotals) {
         totals.mobileMoney +
         totals.creditCollected +
         totals.remittedCollected &&
-    totals.netOwnerProfit === totals.ownerCollected - totals.expenses
+    totals.netOwnerProfit === totals.ownerCollected - totals.expenses &&
+    totals.advancesOutstanding <= totals.advances
   )
 }
 
@@ -395,13 +432,13 @@ export function formatReportSummary(input: ReportSummaryInput): string {
     ? [
         ["Cars", String(input.totals.cars)],
         ["Owner's cut collected", formatRwf(input.totals.ownerCollected)],
-        ["Total expense", formatRwf(input.totals.expenses)],
+        ["Operating expense", formatRwf(input.totals.expenses)],
         ["Net", formatRwf(input.totals.netOwnerProfit)],
       ]
     : [
         ["Cars", String(input.totals.cars)],
         ["Gross", formatRwf(input.totals.gross)],
-        ["Total expense", formatRwf(input.totals.expenses)],
+        ["Operating expense", formatRwf(input.totals.expenses)],
       ]
 
   const labelWidth = Math.max(

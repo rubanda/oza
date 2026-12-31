@@ -29,14 +29,17 @@ type Worker = {
 export function SettingsWorkerForm({
   worker,
   isOwner,
+  existingNames = [],
 }: {
   worker?: Worker
   isOwner: boolean
+  existingNames?: string[]
 }) {
   const router = useRouter()
   const [message, setMessage] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [confirmDeactivate, setConfirmDeactivate] = useState(false)
+  const [nameValue, setNameValue] = useState(worker?.name ?? "")
   const [commissionType, setCommissionType] = useState<
     Worker["commissionType"]
   >(worker?.commissionType ?? "DEFAULT")
@@ -45,6 +48,13 @@ export function SettingsWorkerForm({
   >(worker?.settlementPeriod ?? "INHERIT")
   const isNew = !worker
   const showCommissionValue = commissionType !== "DEFAULT"
+  const duplicateNameWarning =
+    nameValue.trim().length > 0 &&
+    existingNames.some(
+      (name) =>
+        name.trim().toLowerCase() === nameValue.trim().toLowerCase() &&
+        name.trim().toLowerCase() !== (worker?.name ?? "").trim().toLowerCase()
+    )
 
   return (
     <>
@@ -87,11 +97,18 @@ export function SettingsWorkerForm({
           <Input
             id="name"
             name="name"
-            defaultValue={worker?.name}
+            value={nameValue}
+            onChange={(event) => setNameValue(event.target.value)}
             required
             autoComplete="name"
             disabled={!isOwner}
           />
+          {duplicateNameWarning ? (
+            <p className={cn("text-sm", statusTextClass("warning"))} role="status">
+              Another worker already uses this name. Add a phone number so they
+              can be told apart when assigning washes.
+            </p>
+          ) : null}
         </div>
         <div className="grid gap-2">
           <Label htmlFor="phone">Phone</Label>

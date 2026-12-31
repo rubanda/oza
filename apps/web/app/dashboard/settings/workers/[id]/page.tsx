@@ -26,7 +26,11 @@ export default async function EditWorkerPage({
         title={worker.name}
         description="Update details, commission, and active status."
       />
-      <SettingsWorkerForm worker={worker} isOwner={isOwner} />
+      <SettingsWorkerForm
+        worker={worker}
+        isOwner={isOwner}
+        existingNames={data.workers.map((item) => item.name)}
+      />
     </div>
   )
 }

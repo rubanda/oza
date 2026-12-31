@@ -304,6 +304,8 @@ export const washJobs = pgTable(
       .default("UNPAID"),
     remittedAt: timestamp("remitted_at", { withTimezone: true }),
     notes: text("notes").notNull().default(""),
+    customerName: text("customer_name").notNull().default(""),
+    customerPhone: text("customer_phone").notNull().default(""),
     createdByUserId: text("created_by_user_id").references(() => user.id, {
       onDelete: "set null",
     }),

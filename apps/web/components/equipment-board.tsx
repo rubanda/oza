@@ -18,7 +18,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { PageHeader } from "@/components/site-format"
 import { Input, Label, Select, Textarea } from "@/components/ui/field"
 import { EQUIPMENT_STATUS_LABELS, EQUIPMENT_STATUSES } from "@/lib/constants"
-import { formatKigaliDate, formatKigaliTime } from "@/lib/dates"
+import { formatKigaliDate, formatKigaliDateTime, formatKigaliTime } from "@/lib/dates"
 import {
   equipmentMatchesQuery,
   formatEquipmentReading,
@@ -96,7 +96,6 @@ export function EquipmentBoard({
   ) {
     if (!result.ok) {
       const err = result.error ?? "Something went wrong."
-      setMessage(err)
       toast.error(err)
       return false
     }
@@ -257,7 +256,7 @@ export function EquipmentBoard({
         title={selected?.name ?? "Equipment"}
         subtitle={
           selected
-            ? `Last updated ${formatKigaliTime(selected.updatedAt)}`
+            ? `Last updated ${formatKigaliDateTime(selected.updatedAt)}`
             : undefined
         }
         actionLabel={isOwner ? "Edit" : undefined}
@@ -306,8 +305,7 @@ export function EquipmentBoard({
 }
 
 function itemDetail(item: EquipmentItem) {
-  const time = formatKigaliTime(item.updatedAt)
-  if (item.note) return `${item.note} · ${time}`
+  const time = formatKigaliDateTime(item.updatedAt)
   if (item.tracksReading) {
     return `${formatEquipmentReading(
       item.readingValue,
@@ -315,6 +313,7 @@ function itemDetail(item: EquipmentItem) {
       item.readingUnit
     )} · ${time}`
   }
+  if (item.note) return `${item.note} · ${time}`
   return time
 }
 
@@ -462,17 +461,23 @@ function EquipmentOpsForm({
           }
 
           setPending(true)
+          const result = await updateEquipmentOps({
+            id: item.id,
+            status,
+            note: nextNote,
+            readingValue,
+          })
           const ok = await onSaved(
-            await updateEquipmentOps({
-              id: item.id,
-              status,
-              note: nextNote,
-              readingValue,
-            }),
+            result,
             `${item.name} updated`,
             EQUIPMENT_STATUS_LABELS[status]
           )
-          if (!ok) setPending(false)
+          if (!ok) {
+            setError(
+              result.ok ? "Could not save this update." : result.error
+            )
+            setPending(false)
+          }
         }}
       >
         {pending ? "Saving..." : "Save update"}
@@ -553,18 +558,22 @@ function EquipmentEditForm({
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [name, setName] = useState(item.name)
   const [nameError, setNameError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
   const [tracksReading, setTracksReading] = useState(item.tracksReading)
   const [readingUnit, setReadingUnit] = useState(item.readingUnit)
   const [readingDecimals, setReadingDecimals] = useState(item.readingDecimals)
 
   async function remove() {
     setPending(true)
-    const ok = await onSaved(
-      await deactivateEquipment(item.id),
-      `${item.name} removed`
-    )
+    setFormError(null)
+    const result = await deactivateEquipment(item.id)
+    const ok = await onSaved(result, `${item.name} removed`)
     setPending(false)
-    if (ok) setConfirmRemove(false)
+    if (!ok) {
+      setFormError(result.ok ? "Could not remove this item." : result.error)
+      return
+    }
+    setConfirmRemove(false)
   }
 
   return (
@@ -577,18 +586,20 @@ function EquipmentEditForm({
           return
         }
         setNameError(null)
+        setFormError(null)
         setPending(true)
-        const ok = await onSaved(
-          await saveEquipment({
-            id: item.id,
-            name,
-            tracksReading,
-            readingUnit,
-            readingDecimals,
-          }),
-          `${name.trim()} saved`
-        )
-        if (!ok) setPending(false)
+        const result = await saveEquipment({
+          id: item.id,
+          name,
+          tracksReading,
+          readingUnit,
+          readingDecimals,
+        })
+        const ok = await onSaved(result, `${name.trim()} saved`)
+        if (!ok) {
+          setFormError(result.ok ? "Could not save this item." : result.error)
+          setPending(false)
+        }
       }}
     >
       <div className="grid gap-2">
@@ -617,6 +628,11 @@ function EquipmentEditForm({
         onReadingUnitChange={setReadingUnit}
         onReadingDecimalsChange={setReadingDecimals}
       />
+      {formError ? (
+        <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
+          {formError}
+        </p>
+      ) : null}
       <Button type="submit" className="min-h-12" disabled={pending}>
         {pending ? "Saving..." : "Save item"}
       </Button>
@@ -662,6 +678,7 @@ function EquipmentAddForm({
   const [pending, setPending] = useState(false)
   const [name, setName] = useState("")
   const [nameError, setNameError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
   const [tracksReading, setTracksReading] = useState(false)
   const [readingUnit, setReadingUnit] = useState("")
   const [readingDecimals, setReadingDecimals] = useState(0)
@@ -676,17 +693,19 @@ function EquipmentAddForm({
           return
         }
         setNameError(null)
+        setFormError(null)
         setPending(true)
-        const ok = await onSaved(
-          await saveEquipment({
-            name,
-            tracksReading,
-            readingUnit,
-            readingDecimals,
-          }),
-          `${name.trim()} added`
-        )
-        if (!ok) setPending(false)
+        const result = await saveEquipment({
+          name,
+          tracksReading,
+          readingUnit,
+          readingDecimals,
+        })
+        const ok = await onSaved(result, `${name.trim()} added`)
+        if (!ok) {
+          setFormError(result.ok ? "Could not add this item." : result.error)
+          setPending(false)
+        }
       }}
     >
       <div className="grid gap-2">
@@ -716,6 +735,11 @@ function EquipmentAddForm({
         onReadingUnitChange={setReadingUnit}
         onReadingDecimalsChange={setReadingDecimals}
       />
+      {formError ? (
+        <p className={cn("text-sm", statusTextClass("danger"))} role="alert">
+          {formError}
+        </p>
+      ) : null}
       <Button type="submit" className="min-h-12" disabled={pending}>
         {pending ? "Adding..." : "Add equipment"}
       </Button>

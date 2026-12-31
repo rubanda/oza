@@ -300,7 +300,7 @@ describe("computeReportTotals", () => {
     expect(reportTotalsReconcile(totals)).toBe(true)
   })
 
-  it("subtracts expenses, including worker advances, from collected owner revenue", () => {
+  it("subtracts operating expenses from collected owner revenue", () => {
     const { totals } = computeReportTotals(
       [
         job({
@@ -314,8 +314,35 @@ describe("computeReportTotals", () => {
     )
 
     expect(totals.expenses).toBe(1500)
+    expect(totals.advances).toBe(0)
     expect(totals.ownerCollected).toBe(1500)
     expect(totals.netOwnerProfit).toBe(0)
+    expect(reportTotalsReconcile(totals)).toBe(true)
+  })
+
+  it("counts advances once in worker balance, not again as owner expense", () => {
+    const { totals } = computeReportTotals(
+      [
+        job({
+          id: "wash-1",
+          paymentStatus: "CASH",
+          remittedAt: "2026-12-20T10:00:00.000Z",
+        }),
+      ],
+      [shares("wash-1", 1500)],
+      [
+        { amount: 1000, type: "WATER" },
+        { amount: 500, type: "ADVANCE", settledAt: "2026-12-20T12:00:00.000Z" },
+        { amount: 200, type: "ADVANCE", settledAt: null },
+      ]
+    )
+
+    expect(totals.expenses).toBe(1000)
+    expect(totals.advances).toBe(700)
+    expect(totals.advancesOutstanding).toBe(200)
+    expect(totals.ownerCollected).toBe(1500)
+    // Advance recovery is netted in settlement, not deducted from net profit.
+    expect(totals.netOwnerProfit).toBe(500)
     expect(reportTotalsReconcile(totals)).toBe(true)
   })
 
@@ -547,7 +574,7 @@ describe("report WhatsApp share formatting", () => {
     netOwnerProfit: 35500,
   }
 
-  it("formats a compact monospace table with Cars, Owner's cut collected, Total expense, and Net for owners", () => {
+  it("formats a compact monospace table with Cars, Owner's cut collected, Operating expense, and Net for owners", () => {
     const text = formatReportSummary({
       carWashName: "KOBWA",
       periodLabel: "23 Dec 2026 – 29 Dec 2026",
@@ -565,7 +592,7 @@ describe("report WhatsApp share formatting", () => {
         "----------------------+-----------",
         "Cars                  |         10",
         "Owner's cut collected | 36,500 RWF",
-        "Total expense         |  1,000 RWF",
+        "Operating expense     |  1,000 RWF",
         "Net                   | 35,500 RWF",
         "```",
       ].join("\n")
@@ -592,11 +619,11 @@ describe("report WhatsApp share formatting", () => {
         "Tue, Dec 29",
         "",
         "```",
-        "Metric        |      Value",
-        "--------------+-----------",
-        "Cars          |         10",
-        "Gross         | 60,000 RWF",
-        "Total expense |  1,000 RWF",
+        "Metric            |      Value",
+        "------------------+-----------",
+        "Cars              |         10",
+        "Gross             | 60,000 RWF",
+        "Operating expense |  1,000 RWF",
         "```",
       ].join("\n")
     )

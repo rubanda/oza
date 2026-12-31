@@ -34,7 +34,7 @@ describe("buildReceiptModel", () => {
     ])
     expect(model.summaryRows).toEqual([
       { label: "Owner's cut collected", value: "36,500 RWF", emphasis: "strong" },
-      { label: "Total expense", value: "−1,000 RWF", emphasis: "muted" },
+      { label: "Operating expense", value: "−1,000 RWF", emphasis: "muted" },
     ])
     expect(model.netProfit).toEqual({
       label: "Net profit",
@@ -96,7 +96,7 @@ describe("buildReceiptModel", () => {
       { label: "Worker payouts", value: "−23,500 RWF", emphasis: "muted" },
     ])
     expect(model.summaryRows).toEqual([
-      { label: "Total expense", value: "0 RWF", emphasis: "muted" },
+      { label: "Operating expense", value: "0 RWF", emphasis: "muted" },
     ])
     expect(model.netProfit).toBeNull()
   })

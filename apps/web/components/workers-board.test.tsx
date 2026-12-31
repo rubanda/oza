@@ -132,6 +132,7 @@ describe("WorkersBoard", () => {
       from: today,
       to: today,
       confirmed: true,
+      idempotencyKey: expect.any(String),
     })
   })
 
@@ -193,6 +194,49 @@ describe("WorkersBoard", () => {
       from: yesterday,
       to: yesterday,
       confirmed: true,
+      idempotencyKey: expect.any(String),
     })
+  })
+
+  it("labels a later unsettled day relative to the selected date, not as earlier", () => {
+    const selected = "2026-12-30"
+    const later = "2026-12-31"
+
+    render(
+      <WorkersBoard
+        date={selected}
+        rows={[
+          {
+            worker: {
+              id: "w-later",
+              name: "Patrick Later",
+              phone: "",
+              isActive: true,
+            },
+            cars: 0,
+            earned: 0,
+            remittanceOwed: 0,
+            advances: 0,
+            counterPayDue: 0,
+            net: 0,
+            otherUnsettledDays: [
+              {
+                date: later,
+                cars: 1,
+                earned: 1000,
+                remittanceOwed: 2000,
+                advances: 0,
+                counterPayDue: 0,
+                net: -2000,
+              },
+            ],
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByText(/1 later period unsettled/)).toBeTruthy()
+    expect(screen.queryByText(/earlier period unsettled/)).toBeNull()
+    expect(screen.getByText("Collect 2,000")).toBeTruthy()
   })
 })

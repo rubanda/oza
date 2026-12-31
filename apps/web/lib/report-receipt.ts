@@ -80,14 +80,14 @@ export function buildReceiptModel(input: ReceiptModelInput): ReceiptModel {
           emphasis: "strong",
         },
         {
-          label: "Total expense",
+          label: "Operating expense",
           value: formatDeduction(input.totals.expenses),
           emphasis: "muted",
         },
       ]
     : [
         {
-          label: "Total expense",
+          label: "Operating expense",
           value: formatDeduction(input.totals.expenses),
           emphasis: "muted",
         },

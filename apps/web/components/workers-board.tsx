@@ -34,6 +34,8 @@ import {
   workerStatusTone,
 } from "@/lib/status"
 import {
+  partitionUnsettledDays,
+  unsettledRelativeLabel,
   workerDayStatus,
   workerDayStatusLabel,
   workerHasUnsettledBalance,
@@ -59,23 +61,23 @@ type Filter = "all" | "unsettled" | "collect"
 
 const ADVANCE_PRESETS = [500, 1000, 2000, 5000]
 
-function earlierDays(row: WorkerRow) {
+function otherUnsettledDays(row: WorkerRow) {
   return row.otherUnsettledDays ?? []
 }
 
-function earlierCollectAmount(row: WorkerRow) {
-  return earlierDays(row).reduce(
+function otherCollectAmount(row: WorkerRow) {
+  return otherUnsettledDays(row).reduce(
     (sum, day) => sum + (day.net < 0 ? Math.abs(day.net) : 0),
     0
   )
 }
 
 function isWorkerUnsettled(row: WorkerRow) {
-  return workerHasUnsettledBalance(row) || earlierDays(row).length > 0
+  return workerHasUnsettledBalance(row) || otherUnsettledDays(row).length > 0
 }
 
 function collectAmount(row: WorkerRow) {
-  return (row.net < 0 ? Math.abs(row.net) : 0) + earlierCollectAmount(row)
+  return (row.net < 0 ? Math.abs(row.net) : 0) + otherCollectAmount(row)
 }
 
 function workerDetail(row: WorkerRow) {
@@ -96,11 +98,20 @@ function periodRangeLabel(day: Pick<WorkerUnsettledDay, "date" | "to">) {
   return formatKigaliMonthDay(day.date)
 }
 
-function earlierUnsettledSummary(days: WorkerUnsettledDay[]) {
+function periodWord(count: number) {
+  return count === 1 ? "period" : "periods"
+}
+
+function unsettledGroupSummary(
+  days: WorkerUnsettledDay[],
+  kind: "earlier" | "later" | "other"
+) {
   if (days.length === 0) return null
+  const kindLabel =
+    kind === "earlier" ? "earlier" : kind === "later" ? "later" : "other"
   if (days.length === 1) {
     const day = days[0]!
-    const label = `1 earlier period unsettled · ${periodRangeLabel(day)}`
+    const label = `1 ${kindLabel} ${periodWord(1)} unsettled · ${periodRangeLabel(day)}`
     if (day.net < 0) return `${label} · Collect ${formatAmount(Math.abs(day.net))}`
     if (day.net > 0) return `${label} · Pay ${formatAmount(day.net)}`
     return label
@@ -109,10 +120,21 @@ function earlierUnsettledSummary(days: WorkerUnsettledDay[]) {
     (sum, day) => sum + (day.net < 0 ? Math.abs(day.net) : 0),
     0
   )
-  const base = `${days.length} earlier periods unsettled`
+  const base = `${days.length} ${kindLabel} ${periodWord(days.length)} unsettled`
   return collectTotal > 0
     ? `${base} · Collect ${formatAmount(collectTotal)}`
     : base
+}
+
+function otherUnsettledSummary(days: WorkerUnsettledDay[], selectedDate: string) {
+  if (days.length === 0) return null
+  const { earlier, later } = partitionUnsettledDays(days, selectedDate)
+  const parts = [
+    unsettledGroupSummary(earlier, "earlier"),
+    unsettledGroupSummary(later, "later"),
+  ].filter(Boolean)
+  if (parts.length > 0) return parts.join(" · ")
+  return unsettledGroupSummary(days, "other")
 }
 
 function rankTier(row: WorkerRow) {
@@ -126,7 +148,7 @@ function settleLabel(row: WorkerRow) {
   if (row.net < 0) return `Collect ${formatRwf(Math.abs(row.net))} & Settle`
   if (row.net > 0) return `Pay ${formatRwf(row.net)} & Settle`
   if (workerHasUnsettledBalance(row)) return "Mark settled"
-  const other = earlierDays(row)
+  const other = otherUnsettledDays(row)
   if (other.length === 1) {
     const day = other[0]!
     const dayLabel = formatKigaliMonthDay(day.date)
@@ -269,11 +291,11 @@ export function WorkersBoard({
         <div className="overflow-hidden bg-card dark:bg-secondary">
           {visible.map((row, index) => {
             const status = workerDayStatus(row)
-            const otherDays = earlierDays(row)
+            const otherDays = otherUnsettledDays(row)
             const unsettled = isWorkerUnsettled(row)
             const statusTone = workerStatusTone(status, otherDays.length > 0)
-            const earlierCollect = earlierCollectAmount(row)
-            const earlierSummary = earlierUnsettledSummary(otherDays)
+            const otherCollect = otherCollectAmount(row)
+            const otherSummary = otherUnsettledSummary(otherDays, selectedDate)
 
             return (
               <button
@@ -309,14 +331,14 @@ export function WorkersBoard({
                   <span className="mt-0.5 block truncate text-sm text-muted-foreground tabular-nums">
                     {workerDetail(row)}
                   </span>
-                  {earlierSummary ? (
+                  {otherSummary ? (
                     <span
                       className={cn(
                         "mt-0.5 block truncate text-xs font-medium tabular-nums",
                         statusTextClass("warning")
                       )}
                     >
-                      {earlierSummary}
+                      {otherSummary}
                     </span>
                   ) : null}
                 </span>
@@ -340,8 +362,8 @@ export function WorkersBoard({
                         statusBadgeClass("warning")
                       )}
                     >
-                      {earlierCollect > 0
-                        ? `Collect ${formatAmount(earlierCollect)}`
+                      {otherCollect > 0
+                        ? `Collect ${formatAmount(otherCollect)}`
                         : "Not settled"}
                     </span>
                   ) : statusTone === "positive" ? (
@@ -394,6 +416,7 @@ function WorkerDetailSheet({
   onClose: () => void
   onMessage: (message: string | null) => void
 }) {
+  const router = useRouter()
   const [advanceOpen, setAdvanceOpen] = useState(false)
   const [amount, setAmount] = useState("")
   const [pending, setPending] = useState(false)
@@ -410,7 +433,9 @@ function WorkerDetailSheet({
   } | null>(null)
   const parsedAmount = parseRwfInput(amount)
 
-  const otherDays = row ? earlierDays(row) : []
+  const otherDays = row ? otherUnsettledDays(row) : []
+  const { earlier: earlierDaysList, later: laterDaysList } =
+    partitionUnsettledDays(otherDays, date)
   const hasSelectedDayUnsettled = row ? workerHasUnsettledBalance(row) : false
   const canFooterSettle =
     Boolean(row) && (hasSelectedDayUnsettled || otherDays.length === 1)
@@ -421,6 +446,12 @@ function WorkerDetailSheet({
     periodFrom === periodTo
       ? formatKigaliMonthDay(periodFrom)
       : formatKigaliPeriod(periodFrom, periodTo)
+  const otherSectionTitle =
+    earlierDaysList.length > 0 && laterDaysList.length === 0
+      ? "Unsettled earlier periods"
+      : laterDaysList.length > 0 && earlierDaysList.length === 0
+        ? "Unsettled later periods"
+        : "Other unsettled periods"
 
   function resetAdvance() {
     setAdvanceOpen(false)
@@ -428,16 +459,21 @@ function WorkerDetailSheet({
   }
 
   async function addAdvance() {
-    if (!row || parsedAmount <= 0) return
+    if (!row || parsedAmount <= 0 || pending) return
     setPending(true)
+    const idempotencyKey =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `advance-${row.worker.id}-${parsedAmount}-${Date.now()}`
     const result = await createExpense({
       type: "ADVANCE",
       amount: parsedAmount,
       workerId: row.worker.id,
       occurredOn: date,
+      idempotencyKey,
     })
-    setPending(false)
     if (!result.ok) {
+      setPending(false)
       onMessage(result.error)
       toast.error(result.error)
       return
@@ -447,6 +483,8 @@ function WorkerDetailSheet({
       description: row.worker.name,
     })
     resetAdvance()
+    router.refresh()
+    setPending(false)
   }
 
   function requestSettle(input: {
@@ -476,20 +514,25 @@ function WorkerDetailSheet({
     to: string,
     closeOnSuccess: boolean
   ) {
-    if (!row) return
+    if (!row || pending) return
     setPending(true)
     setSettlingDate(from)
+    const idempotencyKey =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `settle-${row.worker.id}-${from}-${to}-${Date.now()}`
     const result = await settleWorker({
       workerId: row.worker.id,
       date: from,
       from,
       to,
       confirmed: true,
+      idempotencyKey,
     })
-    setPending(false)
     setSettlingDate(null)
     setConfirmSettle(null)
     if (!result.ok) {
+      setPending(false)
       onMessage(result.error)
       toast.error(result.error)
       return
@@ -500,6 +543,8 @@ function WorkerDetailSheet({
         ? `${row.worker.name} settled`
         : `${row.worker.name} settled for ${formatKigaliPeriod(from, to)}`
     )
+    router.refresh()
+    setPending(false)
     if (closeOnSuccess) onClose()
   }
 
@@ -666,11 +711,12 @@ function WorkerDetailSheet({
                   statusTextClass("warning")
                 )}
               >
-                Unsettled earlier periods
+                {otherSectionTitle}
               </p>
               <div className="overflow-hidden bg-muted">
                 {otherDays.map((day, index) => {
                   const isSettlingDay = settlingDate === day.date
+                  const relative = unsettledRelativeLabel(day, date)
                   const dayActionLabel = isSettlingDay
                     ? "Settling..."
                     : day.net < 0
@@ -690,6 +736,11 @@ function WorkerDetailSheet({
                       <div className="min-w-0">
                         <p className="text-sm font-medium">
                           {periodRangeLabel(day)}
+                          {relative !== "other" ? (
+                            <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                              ({relative})
+                            </span>
+                          ) : null}
                         </p>
                         <p className="text-xs text-muted-foreground tabular-nums">
                           {day.cars} {day.cars === 1 ? "car" : "cars"}
