@@ -381,7 +381,7 @@ describe("ReportBoard custom range", () => {
 })
 
 describe("ReportBoard summary, money flow, and cars chart", () => {
-  it("shows Total income, Total expense, and Net for owners", () => {
+  it("shows Owner's cut collected, Total expense, and Net for owners", () => {
     render(
       <ReportBoard
         data={{
@@ -406,7 +406,7 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
       />
     )
 
-    expect(screen.getByText("Total income")).toBeTruthy()
+    expect(screen.getByText("Owner's cut collected")).toBeTruthy()
     expect(screen.getByText("10,000 RWF")).toBeTruthy()
     expect(screen.getByText("Total expense")).toBeTruthy()
     expect(screen.getByText("2,500 RWF")).toBeTruthy()
@@ -443,7 +443,7 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
     expect(screen.getByText("20,000 RWF")).toBeTruthy()
     expect(screen.getByText("Total expense")).toBeTruthy()
     expect(screen.getByText("2,500 RWF")).toBeTruthy()
-    expect(screen.queryByText("Total income")).toBeNull()
+    expect(screen.queryByText("Owner's cut collected")).toBeNull()
     expect(screen.queryByText("Net")).toBeNull()
     expect(screen.queryByText("Owner collected")).toBeNull()
     expect(screen.queryByText("7,500 RWF")).toBeNull()
@@ -644,7 +644,7 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
     expect(text).toContain(formatKigaliWeekdayDate(today))
     expect(text).toContain("```")
     expect(text).toMatch(/Cars\s+\|\s+3/)
-    expect(text).toMatch(/Total income\s+\|\s+9,000 RWF/)
+    expect(text).toMatch(/Owner's cut collected\s+\|\s+9,000 RWF/)
     expect(text).not.toContain("Gross")
     expect(text).toMatch(/Total expense\s+\|\s+1,500 RWF/)
     expect(text).toMatch(/Net\s+\|\s+7,500 RWF/)
@@ -683,7 +683,7 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
     const text =
       new URL(link.getAttribute("href") ?? "").searchParams.get("text") ?? ""
     expect(text).toContain(formatKigaliWeekdayDate(yesterday))
-    expect(text).toMatch(/Total income\s+\|\s+5,000 RWF/)
+    expect(text).toMatch(/Owner's cut collected\s+\|\s+5,000 RWF/)
     expect(text).toMatch(/Net\s+\|\s+5,000 RWF/)
   })
 
@@ -718,7 +718,7 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
     expect(text).toMatch(/Cars\s+\|\s+4/)
     expect(text).toMatch(/Gross\s+\|\s+20,000 RWF/)
     expect(text).toMatch(/Total expense\s+\|\s+2,500 RWF/)
-    expect(text).not.toContain("Total income")
+    expect(text).not.toContain("Owner's cut collected")
     expect(text).not.toContain("Net")
     expect(text).not.toContain("7,500 RWF")
   })
@@ -796,7 +796,7 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
     }
   })
 
-  it("hides Total income and Net profit inside the Receipt sheet for managers", async () => {
+  it("hides Owner's cut collected and Net profit inside the Receipt sheet for managers", async () => {
     const user = userEvent.setup()
     render(
       <ReportBoard
@@ -829,7 +829,7 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
     expect(dialog.textContent).toContain("Gross")
     expect(dialog.textContent).toContain("Worker payouts")
     expect(dialog.textContent).toContain("Total expense")
-    expect(dialog.textContent).not.toContain("Total income")
+    expect(dialog.textContent).not.toContain("Owner's cut collected")
     expect(dialog.textContent).not.toContain("Net profit")
     expect(dialog.textContent).not.toContain("35,500 RWF")
   })

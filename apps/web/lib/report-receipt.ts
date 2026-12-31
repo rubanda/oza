@@ -75,7 +75,7 @@ export function buildReceiptModel(input: ReceiptModelInput): ReceiptModel {
   const summaryRows: ReceiptRow[] = input.isOwner
     ? [
         {
-          label: "Total income",
+          label: "Owner's cut collected",
           value: formatRwf(input.totals.ownerCollected),
           emphasis: "strong",
         },

@@ -84,7 +84,8 @@ describe("getDailyReport", () => {
         ownerExpectedCut: 1500,
         settlementMode: "OWNER_CUT",
         status: "DONE",
-        paymentStatus: "UNPAID",
+        // Customer paid the washer; cut not yet remitted to the owner.
+        paymentStatus: "CASH",
         startedAt: new Date("2026-12-20T08:00:00+02:00"),
       },
       {
@@ -303,6 +304,7 @@ describe("getDailyReport", () => {
         cars: 1,
         earned: 1500,
         remittanceOwed: 1500,
+        deferredCreditCut: 0,
         advances: 0,
         counterPayDue: 0,
         net: -1500,

@@ -58,6 +58,8 @@ describe("settleWorker", () => {
       id: carWashId,
       name: "Settle Test Wash",
       location: "Kigali",
+      // Collected customer payments should remit; unpaid/credit are excluded by default.
+      creditWashPolicy: "EXCLUDE_UNTIL_PAID",
     })
     await db.insert(workers).values([
       { id: workerAId, carWashId, name: "Worker A" },
@@ -90,7 +92,7 @@ describe("settleWorker", () => {
         ownerExpectedCut: 1500,
         settlementMode: "OWNER_CUT",
         status: "DONE",
-        paymentStatus: "UNPAID",
+        paymentStatus: "CASH",
         startedAt: new Date(`${targetDate}T08:00:00+02:00`),
       },
       {
@@ -104,8 +106,22 @@ describe("settleWorker", () => {
         ownerExpectedCut: 2000,
         settlementMode: "OWNER_CUT",
         status: "DONE",
-        paymentStatus: "UNPAID",
+        paymentStatus: "MOMO",
         startedAt: new Date(`${targetDate}T09:00:00+02:00`),
+      },
+      {
+        id: "settle-job-owner-credit",
+        carWashId,
+        vehicleId,
+        plate: "TESTSETTLE1",
+        categoryId,
+        categoryName: "Small Car",
+        chargedAmount: 4500,
+        ownerExpectedCut: 2250,
+        settlementMode: "OWNER_CUT",
+        status: "DONE",
+        paymentStatus: "CREDIT",
+        startedAt: new Date(`${targetDate}T09:30:00+02:00`),
       },
       {
         id: "settle-job-counter",
@@ -146,7 +162,7 @@ describe("settleWorker", () => {
         ownerExpectedCut: 1500,
         settlementMode: "OWNER_CUT",
         status: "DONE",
-        paymentStatus: "UNPAID",
+        paymentStatus: "CASH",
         startedAt: new Date(`${otherDate}T08:00:00+02:00`),
       },
     ])
@@ -172,6 +188,13 @@ describe("settleWorker", () => {
         washJobId: "settle-job-owner-shared",
         workerId: workerBId,
         shareAmount: 1000,
+      },
+      {
+        id: "settle-ww-credit-a",
+        carWashId,
+        washJobId: "settle-job-owner-credit",
+        workerId: workerAId,
+        shareAmount: 2250,
       },
       {
         id: "settle-ww-counter-a",
@@ -228,9 +251,14 @@ describe("settleWorker", () => {
     await cleanup()
   })
 
-  it("batches assignment, advance, and remittance updates without touching voided or other-day rows", async () => {
+  it("batches assignment, advance, and remittance updates without touching credit, voided, or other-day rows", async () => {
     const result = await settleWorker({ workerId: workerAId, date: targetDate })
-    expect(result).toEqual({ ok: true, data: undefined })
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.data.from).toBe(targetDate)
+      expect(result.data.to).toBe(targetDate)
+      expect(result.data.deferredCreditCut).toBe(2250)
+    }
 
     const wwRows = await db
       .select({
@@ -244,6 +272,7 @@ describe("settleWorker", () => {
     expect(wwById.get("settle-ww-solo-a")).toBe("DEDUCTED")
     expect(wwById.get("settle-ww-shared-a")).toBe("DEDUCTED")
     expect(wwById.get("settle-ww-shared-b")).toBe("PENDING")
+    expect(wwById.get("settle-ww-credit-a")).toBe("PENDING")
     expect(wwById.get("settle-ww-counter-a")).toBe("PAID")
     expect(wwById.get("settle-ww-voided-a")).toBe("PENDING")
     expect(wwById.get("settle-ww-other-day-a")).toBe("PENDING")
@@ -256,6 +285,7 @@ describe("settleWorker", () => {
 
     expect(jobById.get("settle-job-owner-solo")).not.toBeNull()
     expect(jobById.get("settle-job-owner-shared")).toBeNull()
+    expect(jobById.get("settle-job-owner-credit")).toBeNull()
     expect(jobById.get("settle-job-counter")).toBeNull()
     expect(jobById.get("settle-job-voided")).toBeNull()
     expect(jobById.get("settle-job-other-day")).toBeNull()
@@ -272,7 +302,7 @@ describe("settleWorker", () => {
 
     // Settling worker B completes the shared OWNER_CUT job remittance.
     const second = await settleWorker({ workerId: workerBId, date: targetDate })
-    expect(second).toEqual({ ok: true, data: undefined })
+    expect(second.ok).toBe(true)
 
     const [sharedJob] = await db
       .select({ remittedAt: washJobs.remittedAt })

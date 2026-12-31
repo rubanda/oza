@@ -123,14 +123,19 @@ describe("WorkersBoard", () => {
 
     await user.click(screen.getByRole("button", { name: /Jean Bosco/ }))
     await user.click(screen.getByRole("button", { name: "Mark settled" }))
+    expect(screen.getByText("Confirm settlement")).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "Confirm settle" }))
 
     expect(settleWorker).toHaveBeenCalledWith({
       workerId: "w-offset",
       date: today,
+      from: today,
+      to: today,
+      confirmed: true,
     })
   })
 
-  it("surfaces earlier unsettled days even with zero washes today and settles them", async () => {
+  it("surfaces earlier unsettled periods even with zero washes today and settles them", async () => {
     const user = userEvent.setup()
     const yesterday = addKigaliDays(today, -1)
     settleWorker.mockResolvedValue({ ok: true, data: undefined })
@@ -169,16 +174,25 @@ describe("WorkersBoard", () => {
     )
 
     expect(screen.getByText("Not settled")).toBeTruthy()
-    expect(screen.getByText(/1 earlier day unsettled/)).toBeTruthy()
+    expect(screen.getByText(/1 earlier period unsettled/)).toBeTruthy()
     expect(screen.getByText("Collect 8,000")).toBeTruthy()
 
     await user.click(screen.getByRole("button", { name: /Claude Mugisha/ }))
-    expect(screen.getByText("Unsettled earlier days")).toBeTruthy()
+    expect(screen.getByText("Unsettled earlier periods")).toBeTruthy()
     await user.click(screen.getByRole("button", { name: "Collect 8,000" }))
+    expect(screen.getByText("Confirm settlement")).toBeTruthy()
+    await user.click(
+      screen.getByRole("button", {
+        name: /Collect .* & settle/,
+      })
+    )
 
     expect(settleWorker).toHaveBeenCalledWith({
       workerId: "w-prev",
       date: yesterday,
+      from: yesterday,
+      to: yesterday,
+      confirmed: true,
     })
   })
 })

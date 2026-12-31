@@ -33,7 +33,7 @@ describe("buildReceiptModel", () => {
       { label: "Worker payouts", value: "−23,500 RWF", emphasis: "muted" },
     ])
     expect(model.summaryRows).toEqual([
-      { label: "Total income", value: "36,500 RWF", emphasis: "strong" },
+      { label: "Owner's cut collected", value: "36,500 RWF", emphasis: "strong" },
       { label: "Total expense", value: "−1,000 RWF", emphasis: "muted" },
     ])
     expect(model.netProfit).toEqual({
@@ -69,13 +69,13 @@ describe("buildReceiptModel", () => {
       emphasis: "muted",
     })
     expect(model.summaryRows[0]).toEqual({
-      label: "Total income",
+      label: "Owner's cut collected",
       value: "30,000 RWF",
       emphasis: "strong",
     })
   })
 
-  it("omits Pending, Total income, and Net profit for managers", () => {
+  it("omits Pending, Owner's cut collected, and Net profit for managers", () => {
     const model = buildReceiptModel({
       carWashName: "KOBWA",
       periodLabel: "Tue, Dec 29",

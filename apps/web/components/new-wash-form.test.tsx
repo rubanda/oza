@@ -611,11 +611,11 @@ describe("NewWashForm", () => {
 
     await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAI800H")
     await waitForPlateLookup()
-    expect(screen.getByText(/Owner's cut/)).toBeTruthy()
+    expect(screen.getByText(/Washer pays owner/)).toBeTruthy()
 
     await user.click(screen.getByRole("button", { name: /Customize/ }))
     const dialog = screen.getByRole("dialog", { name: "Customize pricing" })
-    expect(within(dialog).getByText("Owner's cut")).toBeTruthy()
+    expect(within(dialog).getByText("Washer pays owner")).toBeTruthy()
     expect(
       within(dialog).getByText("Set in Company settings for all washes")
     ).toBeTruthy()
