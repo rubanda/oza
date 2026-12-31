@@ -7,9 +7,11 @@ export type WorkerDayStatus =
 
 export type WorkerUnsettledDay = {
   date: string
+  to?: string
   cars: number
   earned: number
   remittanceOwed: number
+  deferredCreditCut?: number
   advances: number
   counterPayDue: number
   net: number
@@ -20,6 +22,7 @@ export function workerHasUnsettledBalance(row: {
   counterPayDue?: number
   advances: number
   net: number
+  deferredCreditCut?: number
 }) {
   return (
     row.net !== 0 ||

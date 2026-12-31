@@ -15,6 +15,13 @@ import { defaultVehicleCategoryRows } from "@/lib/vehicle-catalog"
 const onboardingSchema = z.object({
   name: z.string().trim().min(2).max(80),
   location: z.string().trim().max(120).default(""),
+  defaultSettlementMode: z
+    .enum(["OWNER_CUT", "PAY_AT_COUNTER"])
+    .default("PAY_AT_COUNTER"),
+  settlementPeriod: z.enum(["DAILY", "WEEKLY", "MONTHLY"]).default("DAILY"),
+  creditWashPolicy: z
+    .enum(["EXCLUDE_UNTIL_PAID", "WORKER_RESPONSIBLE"])
+    .default("EXCLUDE_UNTIL_PAID"),
 })
 
 export async function completeOnboarding(input: unknown) {
@@ -35,7 +42,9 @@ export async function completeOnboarding(input: unknown) {
       id: carWashId,
       name: parsed.data.name,
       location: parsed.data.location,
-      defaultSettlementMode: "PAY_AT_COUNTER",
+      defaultSettlementMode: parsed.data.defaultSettlementMode,
+      settlementPeriod: parsed.data.settlementPeriod,
+      creditWashPolicy: parsed.data.creditWashPolicy,
     })
 
     await tx

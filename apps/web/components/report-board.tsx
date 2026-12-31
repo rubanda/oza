@@ -96,6 +96,7 @@ type ReportData = {
     remittedCollected: number
     pendingRemittances: number
     unpaidCounter: number
+    deferredCredit?: number
     expenses: number
     gross: number
     workerEarnings: number
@@ -548,7 +549,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
             <div className="grid grid-cols-2 sm:grid-cols-3">
               <div className="border-r border-border px-4 py-4">
                 <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                  Total income
+                  Owner's cut collected
                 </p>
                 {loading ? (
                   <div className="mt-2 h-7 w-28 animate-pulse bg-muted" />
@@ -980,7 +981,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
                       ) : null}
                       {view.totals.remittedCollected > 0 ? (
                         <MoneyRow
-                          label="Remitted"
+                          label="Remitted from washers"
                           value={formatRwf(view.totals.remittedCollected)}
                           indent
                         />
@@ -1007,6 +1008,13 @@ export function ReportBoard({ data }: { data: ReportData }) {
                         : undefined
                     }
                   />
+                  {(view.totals.deferredCredit ?? 0) > 0 ? (
+                    <MoneyRow
+                      label="Outstanding credit (not collected)"
+                      value={formatRwf(view.totals.deferredCredit ?? 0)}
+                      valueClassName={statusTextClass("warning")}
+                    />
+                  ) : null}
                   {view.totals.unpaidCounter > 0 ? (
                     <MoneyRow
                       label="Unpaid at counter"

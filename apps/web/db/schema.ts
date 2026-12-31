@@ -15,6 +15,15 @@ export const settlementModeEnum = pgEnum("settlement_mode", [
   "OWNER_CUT",
   "PAY_AT_COUNTER",
 ])
+export const settlementPeriodEnum = pgEnum("settlement_period", [
+  "DAILY",
+  "WEEKLY",
+  "MONTHLY",
+])
+export const creditWashPolicyEnum = pgEnum("credit_wash_policy", [
+  "EXCLUDE_UNTIL_PAID",
+  "WORKER_RESPONSIBLE",
+])
 export const commissionTypeEnum = pgEnum("commission_type", [
   "DEFAULT",
   "PERCENT",
@@ -68,6 +77,12 @@ export const carWashes = pgTable("car_washes", {
   defaultSettlementMode: settlementModeEnum("default_settlement_mode")
     .notNull()
     .default("PAY_AT_COUNTER"),
+  settlementPeriod: settlementPeriodEnum("settlement_period")
+    .notNull()
+    .default("DAILY"),
+  creditWashPolicy: creditWashPolicyEnum("credit_wash_policy")
+    .notNull()
+    .default("EXCLUDE_UNTIL_PAID"),
   enabledPaymentMethods: text("enabled_payment_methods")
     .notNull()
     .default("CASH,MOMO,AIRTEL_MONEY"),
@@ -178,6 +193,7 @@ export const workers = pgTable(
       .notNull()
       .default("DEFAULT"),
     commissionValue: integer("commission_value").notNull().default(0),
+    settlementPeriod: settlementPeriodEnum("settlement_period"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

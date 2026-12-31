@@ -10,6 +10,10 @@ import { cn } from "@workspace/ui/lib/utils"
 import { deleteWorker, saveWorker } from "@/actions/settings"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Input, Label, Select } from "@/components/ui/field"
+import {
+  SETTLEMENT_PERIOD_LABELS,
+  SETTLEMENT_PERIODS,
+} from "@/lib/constants"
 import { statusTextClass } from "@/lib/status"
 
 type Worker = {
@@ -18,6 +22,7 @@ type Worker = {
   phone: string
   commissionType: "DEFAULT" | "PERCENT" | "FIXED"
   commissionValue: number
+  settlementPeriod?: "DAILY" | "WEEKLY" | "MONTHLY" | null
   isActive: boolean
 }
 
@@ -35,6 +40,9 @@ export function SettingsWorkerForm({
   const [commissionType, setCommissionType] = useState<
     Worker["commissionType"]
   >(worker?.commissionType ?? "DEFAULT")
+  const [settlementPeriod, setSettlementPeriod] = useState<
+    "INHERIT" | "DAILY" | "WEEKLY" | "MONTHLY"
+  >(worker?.settlementPeriod ?? "INHERIT")
   const isNew = !worker
   const showCommissionValue = commissionType !== "DEFAULT"
 
@@ -55,6 +63,8 @@ export function SettingsWorkerForm({
               commissionType === "DEFAULT"
                 ? 0
                 : Number(formData.get("commissionValue") ?? 0),
+            settlementPeriod:
+              settlementPeriod === "INHERIT" ? null : settlementPeriod,
             isActive: isNew ? true : formData.get("isActive") === "on",
           })
           setPending(false)
@@ -135,6 +145,34 @@ export function SettingsWorkerForm({
             Uses the worker share from the vehicle category.
           </p>
         )}
+        <div className="grid gap-2">
+          <Label htmlFor="settlementPeriod">Settlement period</Label>
+          <Select
+            id="settlementPeriod"
+            name="settlementPeriod"
+            value={settlementPeriod}
+            disabled={!isOwner}
+            onChange={(event) =>
+              setSettlementPeriod(
+                event.target.value as
+                  | "INHERIT"
+                  | "DAILY"
+                  | "WEEKLY"
+                  | "MONTHLY"
+              )
+            }
+          >
+            <option value="INHERIT">Same as car wash</option>
+            {SETTLEMENT_PERIODS.map((period) => (
+              <option key={period} value={period}>
+                {SETTLEMENT_PERIOD_LABELS[period]}
+              </option>
+            ))}
+          </Select>
+          <p className="text-sm text-muted-foreground">
+            Optional override for this washer only.
+          </p>
+        </div>
         {worker && isOwner ? (
           <label className="flex min-h-12 items-center gap-2 text-sm">
             <input

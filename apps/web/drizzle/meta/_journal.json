@@ -43,6 +43,13 @@
       "when": 1798700000000,
       "tag": "0005_expense_custom_name",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798800000000,
+      "tag": "0006_settlement_period_credit_policy",
+      "breakpoints": true
     }
   ]
 }

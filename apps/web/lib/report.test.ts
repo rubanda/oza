@@ -32,7 +32,7 @@ function shares(washJobId: string, shareAmount: number): ReportAssignmentInput {
 }
 
 describe("computeReportTotals", () => {
-  it("reconciles an unpaid owner-cut wash on a single day", () => {
+  it("defers unpaid owner-cut washes under EXCLUDE_UNTIL_PAID (default)", () => {
     const { totals } = computeReportTotals(
       [job({ id: "wash-1", paymentStatus: "UNPAID" })],
       [shares("wash-1", 1500)],
@@ -42,9 +42,37 @@ describe("computeReportTotals", () => {
     expect(totals.gross).toBe(3000)
     expect(totals.workerEarnings).toBe(1500)
     expect(totals.ownerCut).toBe(1500)
-    expect(totals.pendingRemittances).toBe(1500)
+    expect(totals.deferredCredit).toBe(1500)
+    expect(totals.pendingRemittances).toBe(0)
     expect(totals.ownerCollected).toBe(0)
     expect(totals.netOwnerProfit).toBe(0)
+    expect(reportTotalsReconcile(totals)).toBe(true)
+  })
+
+  it("keeps unpaid owner-cut washes as pending remittance when washer is responsible", () => {
+    const { totals } = computeReportTotals(
+      [job({ id: "wash-1", paymentStatus: "UNPAID" })],
+      [shares("wash-1", 1500)],
+      [],
+      "WORKER_RESPONSIBLE"
+    )
+
+    expect(totals.pendingRemittances).toBe(1500)
+    expect(totals.deferredCredit).toBe(0)
+    expect(totals.ownerCollected).toBe(0)
+    expect(reportTotalsReconcile(totals)).toBe(true)
+  })
+
+  it("never counts unremitted credit as collected income", () => {
+    const { totals } = computeReportTotals(
+      [job({ id: "credit-1", paymentStatus: "CREDIT" })],
+      [shares("credit-1", 1500)],
+      []
+    )
+
+    expect(totals.ownerCollected).toBe(0)
+    expect(totals.creditCollected).toBe(0)
+    expect(totals.deferredCredit).toBe(1500)
     expect(reportTotalsReconcile(totals)).toBe(true)
   })
 
@@ -116,7 +144,8 @@ describe("computeReportTotals", () => {
     expect(totals.workerEarnings).toBe(2700)
     expect(totals.ownerCut).toBe(3300)
     expect(totals.ownerCollected).toBe(1800)
-    expect(totals.pendingRemittances).toBe(1500)
+    expect(totals.deferredCredit).toBe(1500)
+    expect(totals.pendingRemittances).toBe(0)
     expect(totals.cash).toBe(1800)
     expect(reportTotalsReconcile(totals)).toBe(true)
   })
@@ -238,8 +267,9 @@ describe("computeReportTotals", () => {
     expect(totals.ownerCollected).toBe(7500)
     expect(totals.cash).toBe(1500)
     expect(totals.mobileMoney).toBe(1500)
-    expect(totals.creditCollected).toBe(1500)
-    expect(totals.remittedCollected).toBe(3000)
+    // Remitted credit/unpaid came from the washer, not the customer.
+    expect(totals.creditCollected).toBe(0)
+    expect(totals.remittedCollected).toBe(4500)
     expect(totals.pendingRemittances).toBe(0)
     expect(reportTotalsReconcile(totals)).toBe(true)
   })
@@ -336,7 +366,8 @@ describe("computeReportTotals", () => {
     expect(period.totals.ownerCollected).toBe(
       dayOne.totals.ownerCollected + dayTwo.totals.ownerCollected
     )
-    expect(period.totals.pendingRemittances).toBe(4000)
+    expect(period.totals.deferredCredit).toBe(4000)
+    expect(period.totals.pendingRemittances).toBe(0)
     expect(period.totals.ownerCut).toBe(8300)
     expect(period.totals.ownerCollected).toBe(4300)
     expect(period.totals.cash).toBe(1800)
@@ -516,7 +547,7 @@ describe("report WhatsApp share formatting", () => {
     netOwnerProfit: 35500,
   }
 
-  it("formats a compact monospace table with Cars, Total income, Total expense, and Net for owners", () => {
+  it("formats a compact monospace table with Cars, Owner's cut collected, Total expense, and Net for owners", () => {
     const text = formatReportSummary({
       carWashName: "KOBWA",
       periodLabel: "23 Dec 2026 – 29 Dec 2026",
@@ -530,12 +561,12 @@ describe("report WhatsApp share formatting", () => {
         "23 Dec 2026 – 29 Dec 2026",
         "",
         "```",
-        "Metric        |      Value",
-        "--------------+-----------",
-        "Cars          |         10",
-        "Total income  | 36,500 RWF",
-        "Total expense |  1,000 RWF",
-        "Net           | 35,500 RWF",
+        "Metric                |      Value",
+        "----------------------+-----------",
+        "Cars                  |         10",
+        "Owner's cut collected | 36,500 RWF",
+        "Total expense         |  1,000 RWF",
+        "Net                   | 35,500 RWF",
         "```",
       ].join("\n")
     )
@@ -547,7 +578,7 @@ describe("report WhatsApp share formatting", () => {
     expect(text).not.toContain("Worker earnings")
   })
 
-  it("omits Total income and Net for managers", () => {
+  it("omits Owner's cut collected and Net for managers", () => {
     const text = formatReportSummary({
       carWashName: "KOBWA",
       periodLabel: "Tue, Dec 29",
@@ -569,6 +600,7 @@ describe("report WhatsApp share formatting", () => {
         "```",
       ].join("\n")
     )
+    expect(text).not.toContain("Owner's cut collected")
     expect(text).not.toContain("Total income")
     expect(text).not.toContain("36,500 RWF")
     expect(text).not.toContain("Net")
