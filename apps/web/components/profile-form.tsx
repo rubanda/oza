@@ -39,15 +39,20 @@ export function ProfileForm({
     if (!file) return
     setPhotoPending(true)
     setPhotoMessage(null)
+    let previewUrl: string | null = null
     try {
       const nextPhoto = await fileToProfilePhoto(file)
-      setPhoto(nextPhoto)
-      const result = await updateProfilePhoto(nextPhoto)
+      previewUrl = URL.createObjectURL(nextPhoto)
+      setPhoto(previewUrl)
+      const formData = new FormData()
+      formData.set("photo", nextPhoto, "profile.jpg")
+      const result = await updateProfilePhoto(formData)
       if (!result.ok) {
         setPhoto(image)
         setPhotoMessage(result.error)
         toast.error(result.error)
       } else {
+        setPhoto(result.data.image)
         setPhotoMessage(null)
         toast.success("Profile photo updated")
       }
@@ -58,6 +63,7 @@ export function ProfileForm({
       setPhotoMessage(message)
       toast.error(message)
     } finally {
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
       setPhotoPending(false)
       if (fileRef.current) fileRef.current.value = ""
     }

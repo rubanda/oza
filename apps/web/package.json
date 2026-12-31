@@ -15,11 +15,13 @@
     "db:push": "drizzle-kit push",
     "db:migrate": "tsx db/migrate.ts",
     "db:seed": "tsx db/seed.ts",
-    "db:setup": "tsx db/migrate.ts && tsx db/seed.ts"
+    "db:setup": "tsx db/migrate.ts && tsx db/seed.ts",
+    "db:migrate-images": "tsx db/migrate-profile-images.ts"
   },
   "dependencies": {
     "@workspace/ui": "workspace:*",
     "better-auth": "^1.7.31",
+    "cloudinary": "^2.12.1",
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.94.0",
     "next": "16.5.1",
