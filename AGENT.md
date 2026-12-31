@@ -8,6 +8,7 @@ Oza is a mobile-first car wash management system for Rwanda. Follow these rules 
 - App code lives in `apps/web`. Shared UI primitives live in `packages/ui`.
 - Database access uses **Drizzle ORM only**. Do not introduce Prisma, raw SQL clients in app code, or a second ORM.
 - Authentication uses **Better Auth** with email and password.
+- Profile photos are uploaded to **Cloudinary**. Store only the HTTPS URL, never base64 image data. Keep Better Auth session cookies free of large user fields.
 - Mutations go through **Server Actions** validated with **Zod**.
 - Money is stored and calculated as **integer RWF**. Never use floats for currency.
 

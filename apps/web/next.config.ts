@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@workspace/ui"],
   output: "standalone",
   outputFileTracingRoot: path.join(dirname, "../../"),
-  serverExternalPackages: ["pg"],
+  serverExternalPackages: ["pg", "cloudinary"],
   experimental: {
     staleTimes: {
       // Keep visited dashboard pages in the client router cache so repeat

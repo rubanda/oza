@@ -19,6 +19,7 @@ services:
       BETTER_AUTH_SECRET: oza-dev-secret-change-me-32chars-min
       BETTER_AUTH_URL: http://localhost:3000
       NEXT_PUBLIC_APP_URL: http://localhost:3000
+      CLOUDINARY_URL: ${CLOUDINARY_URL:-}
     depends_on:
       - db
 

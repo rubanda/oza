@@ -14,9 +14,12 @@ export const auth = betterAuth({
     schema,
   }),
   session: {
+    // Cookie cache copies the full user record, including `image`, into
+    // chunked `session_data` cookies. A base64 avatar made those cookies
+    // large enough for proxies to reject later requests with HTTP 400.
+    // Keep sessions on the small `session_token` cookie only.
     cookieCache: {
-      enabled: true,
-      maxAge: 60,
+      enabled: false,
     },
   },
   emailAndPassword: {
