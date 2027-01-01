@@ -62,6 +62,14 @@ async function ReportPageContent({
         services: report.services,
         dailyCars: report.dailyCars,
         hourlyCars: report.hourlyCars,
+        outstandingCredit: report.outstandingCredit.map((item) => ({
+          id: item.id,
+          plate: item.plate,
+          chargedAmount: item.chargedAmount,
+          customerName: item.customerName,
+          customerPhone: item.customerPhone,
+          notes: item.notes,
+        })),
         expenses: report.expenses.map((expense) => ({
           id: expense.id,
           type: expense.type,

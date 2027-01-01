@@ -98,6 +98,8 @@ type ReportData = {
     unpaidCounter: number
     deferredCredit?: number
     expenses: number
+    advances?: number
+    advancesOutstanding?: number
     gross: number
     workerEarnings: number
     ownerCut: number
@@ -108,6 +110,14 @@ type ReportData = {
   services?: ReportServiceSummary
   dailyCars?: ReportDailyPoint[]
   hourlyCars?: ReportHourlyPoint[]
+  outstandingCredit?: {
+    id: string
+    plate: string
+    chargedAmount: number
+    customerName: string
+    customerPhone: string
+    notes: string
+  }[]
   expenses: ReportExpense[]
 }
 
@@ -561,7 +571,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
               </div>
               <div className="px-4 py-4 sm:border-r sm:border-border">
                 <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                  Total expense
+                  Operating expense
                 </p>
                 {loading ? (
                   <div className="mt-2 h-7 w-28 animate-pulse bg-muted" />
@@ -598,6 +608,12 @@ export function ReportBoard({ data }: { data: ReportData }) {
                   {view.totals.cars} {view.totals.cars === 1 ? "car" : "cars"} ·{" "}
                   {formatRwf(view.totals.gross)} gross · {formatRwf(average)}{" "}
                   avg
+                  {(view.totals.advances ?? 0) > 0
+                    ? ` · Advances ${formatRwf(view.totals.advances ?? 0)}${(view.totals.advancesOutstanding ?? 0) > 0
+                      ? ` (${formatRwf(view.totals.advancesOutstanding ?? 0)} outstanding)`
+                      : " recovered via settlement"
+                    }`
+                    : ""}
                 </p>
               )}
             </div>
@@ -619,7 +635,7 @@ export function ReportBoard({ data }: { data: ReportData }) {
               </div>
               <div className="px-4 py-4">
                 <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                  Total expense
+                  Operating expense
                 </p>
                 {loading ? (
                   <div className="mt-2 h-7 w-28 animate-pulse bg-muted" />
@@ -1015,6 +1031,13 @@ export function ReportBoard({ data }: { data: ReportData }) {
                       valueClassName={statusTextClass("warning")}
                     />
                   ) : null}
+                  {(view.totals.advancesOutstanding ?? 0) > 0 ? (
+                    <MoneyRow
+                      label="Advances outstanding"
+                      value={formatRwf(view.totals.advancesOutstanding ?? 0)}
+                      valueClassName={statusTextClass("warning")}
+                    />
+                  ) : null}
                   {view.totals.unpaidCounter > 0 ? (
                     <MoneyRow
                       label="Unpaid at counter"
@@ -1031,6 +1054,37 @@ export function ReportBoard({ data }: { data: ReportData }) {
             </div>
           ) : null}
         </section>
+
+        {(view.outstandingCredit?.length ?? 0) > 0 ? (
+          <section className="grid gap-2">
+            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Outstanding credit
+            </p>
+            <div className="overflow-hidden bg-card dark:bg-secondary">
+              {view.outstandingCredit!.map((item, index) => (
+                <div
+                  key={item.id}
+                  className={cn(
+                    "flex items-start justify-between gap-3 px-4 py-3",
+                    index > 0 ? "border-t border-border" : ""
+                  )}
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium tracking-wide">{item.plate}</p>
+                    <p className="mt-0.5 truncate text-sm text-muted-foreground">
+                      {[item.customerName, item.customerPhone, item.notes]
+                        .filter(Boolean)
+                        .join(" · ") || "No customer details"}
+                    </p>
+                  </div>
+                  <p className="shrink-0 font-medium tabular-nums">
+                    {formatRwf(item.chargedAmount)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
       </div>
 
       <ReceiptSheet

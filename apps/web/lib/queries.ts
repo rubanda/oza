@@ -886,6 +886,7 @@ export async function getDailyReport(
       db
         .select({
           id: washJobs.id,
+          plate: washJobs.plate,
           chargedAmount: washJobs.chargedAmount,
           ownerExpectedCut: washJobs.ownerExpectedCut,
           settlementMode: washJobs.settlementMode,
@@ -896,6 +897,9 @@ export async function getDailyReport(
           serviceType: washJobs.serviceType,
           simonize: washJobs.simonize,
           simonizePrice: washJobs.simonizePrice,
+          customerName: washJobs.customerName,
+          customerPhone: washJobs.customerPhone,
+          notes: washJobs.notes,
           startedAt: washJobs.startedAt,
         })
         .from(washJobs)
@@ -1048,6 +1052,25 @@ export async function getDailyReport(
     pendingSettlements.push(...dayPending)
   }
 
+  const outstandingCredit = jobs
+    .filter(
+      (job) =>
+        job.status !== "VOIDED" &&
+        job.paymentStatus === "CREDIT" &&
+        !isWashRemitted(job)
+    )
+    .map((job) => ({
+      id: job.id,
+      plate: job.plate,
+      chargedAmount: job.chargedAmount,
+      ownerExpectedCut: job.ownerExpectedCut,
+      customerName: job.customerName ?? "",
+      customerPhone: job.customerPhone ?? "",
+      notes: job.notes ?? "",
+      startedAt: job.startedAt,
+    }))
+    .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
+
   return {
     carWash,
     from,
@@ -1063,5 +1086,6 @@ export async function getDailyReport(
     hourlyCars,
     workerBreakdown,
     pendingSettlements,
+    outstandingCredit,
   }
 }

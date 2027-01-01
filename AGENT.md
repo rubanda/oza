@@ -34,6 +34,8 @@ Oza is a mobile-first car wash management system for Rwanda. Follow these rules 
 - Credit wash policy (OWNER_CUT only):
   - `EXCLUDE_UNTIL_PAID` (default): CREDIT/UNPAID washes are excluded from remittance and reports' collected income until the customer pays, then they enter the next settlement.
   - `WORKER_RESPONSIBLE`: the washer owes the owner's cut even on credit; remitting counts as collected from the washer, not as customer payment.
+- Worker advances are loans recovered at settlement. They appear in the worker balance and settlement confirmation, not as operating expense in report net profit.
+- Washes may optionally store `customerName`, `customerPhone`, and `notes` (useful for CREDIT). Keep New Wash fast: these fields stay collapsed by default.
 - Reports must separate collected owner cut from outstanding/deferred credit. Never treat unpaid customer money as collected income.
 - Payment statuses: `UNPAID`, `CASH`, `MOMO`, `AIRTEL_MONEY`, `CREDIT`, `REMITTED`.
 - Wash statuses: `IN_PROGRESS`, `DONE`, `VOIDED`.

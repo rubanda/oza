@@ -268,7 +268,9 @@ describe("getDailyReport", () => {
     expect(period.totals.pendingRemittances).toBe(1500)
     expect(period.totals.unpaidCounter).toBe(1500)
     expect(period.totals.mobileMoney).toBe(1500)
-    expect(period.totals.expenses).toBe(1500)
+    // ADVANCE is tracked in worker settlement, not operating expense.
+    expect(period.totals.expenses).toBe(1000)
+    expect(period.totals.advances).toBe(500)
     expect(period.totals.netOwnerProfit).toBe(
       period.totals.ownerCollected - period.totals.expenses
     )

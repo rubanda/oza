@@ -17,6 +17,29 @@ export type WorkerUnsettledDay = {
   net: number
 }
 
+/** Unsettled periods relative to the selected workers board date. */
+export function partitionUnsettledDays(
+  days: WorkerUnsettledDay[],
+  selectedDate: string
+) {
+  const earlier: WorkerUnsettledDay[] = []
+  const later: WorkerUnsettledDay[] = []
+  for (const day of days) {
+    if (day.date < selectedDate) earlier.push(day)
+    else if (day.date > selectedDate) later.push(day)
+  }
+  return { earlier, later }
+}
+
+export function unsettledRelativeLabel(
+  day: Pick<WorkerUnsettledDay, "date">,
+  selectedDate: string
+) {
+  if (day.date < selectedDate) return "earlier"
+  if (day.date > selectedDate) return "later"
+  return "other"
+}
+
 export function workerHasUnsettledBalance(row: {
   remittanceOwed?: number
   counterPayDue?: number

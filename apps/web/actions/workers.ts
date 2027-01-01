@@ -7,6 +7,7 @@ import { db } from "@/db"
 import { carWashes, expenses, washJobs, washWorkers, workers } from "@/db/schema"
 import { fail, ok } from "@/lib/action-result"
 import { formatKigaliPeriod, kigaliPeriodRange, kigaliToday } from "@/lib/dates"
+import { claimIdempotencyKey } from "@/lib/idempotency"
 import { formatRwf } from "@/lib/money"
 import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireCarWashSession } from "@/lib/session"
@@ -212,6 +213,7 @@ export async function settleWorker(input: unknown) {
         .regex(/^\d{4}-\d{2}-\d{2}$/)
         .optional(),
       confirmed: z.boolean().optional(),
+      idempotencyKey: z.string().trim().min(8).max(80).optional(),
     })
     .safeParse(input)
 
@@ -226,6 +228,24 @@ export async function settleWorker(input: unknown) {
       ? { from: parsed.data.from, to: parsed.data.to }
       : settlementPeriodBounds(context.period, anchor)
 
+  const claim = claimIdempotencyKey(
+    parsed.data.idempotencyKey
+      ? `settle:${carWashId}:${parsed.data.idempotencyKey}`
+      : `settle:${carWashId}:${parsed.data.workerId}:${bounds.from}:${bounds.to}`
+  )
+  if (claim.duplicate) {
+    revalidateDashboard()
+    return ok({
+      from: bounds.from,
+      to: bounds.to,
+      remittanceOwed: 0,
+      advances: 0,
+      deferredCreditCut: 0,
+      net: 0,
+      duplicate: true as const,
+    })
+  }
+
   const data = await loadPeriodSettlementData(
     carWashId,
     parsed.data.workerId,
@@ -236,6 +256,24 @@ export async function settleWorker(input: unknown) {
 
   const ownerCutJobIds = data.breakdown.settleableOwnerCutJobIds
   const counterJobIds = data.breakdown.settleableCounterJobIds
+
+  // Already settled — treat as success so double-taps do not error.
+  if (
+    ownerCutJobIds.length === 0 &&
+    counterJobIds.length === 0 &&
+    data.breakdown.advances === 0
+  ) {
+    revalidateDashboard()
+    return ok({
+      from: bounds.from,
+      to: bounds.to,
+      remittanceOwed: 0,
+      advances: 0,
+      deferredCreditCut: data.breakdown.deferredCreditCut,
+      net: data.breakdown.net,
+    })
+  }
+
   const now = new Date()
 
   await db.transaction(async (tx) => {
