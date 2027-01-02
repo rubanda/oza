@@ -86,6 +86,9 @@ export const carWashes = pgTable("car_washes", {
   enabledPaymentMethods: text("enabled_payment_methods")
     .notNull()
     .default("CASH,MOMO,AIRTEL_MONEY"),
+  showReceiptGrossAndPayouts: boolean("show_receipt_gross_and_payouts")
+    .notNull()
+    .default(true),
   simonizePrice: integer("simonize_price").notNull().default(1000),
   simonizeOwnerCut: integer("simonize_owner_cut").notNull().default(500),
   simonizeWorkerShare: integer("simonize_worker_share").notNull().default(500),

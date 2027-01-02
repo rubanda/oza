@@ -57,6 +57,7 @@ describe("SettingsCarWashForm", () => {
       name: "Oza Kigali",
       location: "Kigali",
       defaultSettlementMode: "OWNER_CUT",
+      showReceiptGrossAndPayouts: true,
       settlementPeriod: "MONTHLY",
       creditWashPolicy: "WORKER_RESPONSIBLE",
     })
@@ -72,6 +73,7 @@ describe("SettingsCarWashForm", () => {
       name: "Oza Kigali",
       location: "Remera",
       defaultSettlementMode: "OWNER_CUT",
+      showReceiptGrossAndPayouts: true,
       settlementPeriod: "MONTHLY",
       creditWashPolicy: "WORKER_RESPONSIBLE",
     })
@@ -108,5 +110,62 @@ describe("SettingsCarWashForm", () => {
     expect(
       (screen.getByLabelText("Settlement period") as HTMLSelectElement).value
     ).toBe("WEEKLY")
+  })
+
+  it("toggles the receipt gross & worker payouts preference and syncs from props", async () => {
+    const user = userEvent.setup()
+    updateCarWash.mockResolvedValue({ ok: true, data: undefined })
+
+    const { rerender } = render(
+      <SettingsCarWashForm
+        carWash={{
+          ...baseCarWash,
+          showReceiptGrossAndPayouts: true,
+        }}
+        isOwner
+      />
+    )
+
+    const toggle = screen.getByRole("switch", {
+      name: /Show gross & worker payouts on receipts/i,
+    })
+    expect(toggle.getAttribute("aria-checked")).toBe("true")
+
+    await user.click(toggle)
+    expect(toggle.getAttribute("aria-checked")).toBe("false")
+
+    await user.click(screen.getByRole("button", { name: "Save car wash" }))
+
+    expect(updateCarWash).toHaveBeenCalledWith({
+      name: "Oza Kigali",
+      location: "Kigali",
+      defaultSettlementMode: "PAY_AT_COUNTER",
+      settlementPeriod: "DAILY",
+      creditWashPolicy: "EXCLUDE_UNTIL_PAID",
+      showReceiptGrossAndPayouts: false,
+    })
+
+    rerender(
+      <SettingsCarWashForm
+        carWash={{
+          ...baseCarWash,
+          showReceiptGrossAndPayouts: false,
+        }}
+        isOwner
+      />
+    )
+    expect(toggle.getAttribute("aria-checked")).toBe("false")
+
+    rerender(
+      <SettingsCarWashForm
+        carWash={{
+          ...baseCarWash,
+          showReceiptGrossAndPayouts: true,
+        }}
+        isOwner
+      />
+    )
+
+    expect(toggle.getAttribute("aria-checked")).toBe("true")
   })
 })

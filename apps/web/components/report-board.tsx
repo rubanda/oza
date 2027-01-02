@@ -25,6 +25,7 @@ import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { createExpense, deleteExpense } from "@/actions/expenses"
+import { updateReceiptPreferences } from "@/actions/settings"
 import { settleWorker } from "@/actions/workers"
 import { BottomSheet } from "@/components/bottom-sheet"
 import { ConfirmDialog } from "@/components/confirm-dialog"
@@ -80,6 +81,7 @@ type ReportExpense = {
 
 type ReportData = {
   carWashName: string
+  showReceiptGrossAndPayouts?: boolean
   range: ReportRange
   from: string
   to: string
@@ -209,6 +211,16 @@ export function ReportBoard({ data }: { data: ReportData }) {
   const [shareLabel, setShareLabel] = useState("Share")
   const [draftFrom, setDraftFrom] = useState(data.from)
   const [draftTo, setDraftTo] = useState(data.to)
+  const [showReceiptGrossAndPayouts, setShowReceiptGrossAndPayouts] = useState(
+    data.showReceiptGrossAndPayouts ?? true
+  )
+  const [savingReceiptPreference, setSavingReceiptPreference] = useState(false)
+
+  useEffect(() => {
+    if (data.showReceiptGrossAndPayouts !== undefined) {
+      setShowReceiptGrossAndPayouts(data.showReceiptGrossAndPayouts)
+    }
+  }, [data.showReceiptGrossAndPayouts])
 
   useEffect(() => {
     const today = kigaliToday()
@@ -347,11 +359,13 @@ export function ReportBoard({ data }: { data: ReportData }) {
         to: view.to,
         isOwner: view.isOwner,
         isSingleDay,
+        showGrossAndPayouts: showReceiptGrossAndPayouts,
         totals: view.totals,
       }),
     [
       isSingleDay,
       periodLabel,
+      showReceiptGrossAndPayouts,
       view.carWashName,
       view.from,
       view.isOwner,
@@ -359,6 +373,28 @@ export function ReportBoard({ data }: { data: ReportData }) {
       view.totals,
     ]
   )
+
+  async function toggleReceiptGrossAndPayouts() {
+    if (!view.isOwner || savingReceiptPreference) return
+    const previous = showReceiptGrossAndPayouts
+    const next = !previous
+    setShowReceiptGrossAndPayouts(next)
+    setSavingReceiptPreference(true)
+    const result = await updateReceiptPreferences({
+      showReceiptGrossAndPayouts: next,
+    })
+    setSavingReceiptPreference(false)
+    if (!result.ok) {
+      setShowReceiptGrossAndPayouts(previous)
+      toast.error(result.error)
+      return
+    }
+    toast.success(
+      next
+        ? "Gross & worker payouts shown on receipts"
+        : "Gross & worker payouts hidden on receipts"
+    )
+  }
 
   function navigate(href: string, key: string) {
     setRequestedKey(key)
@@ -1090,6 +1126,10 @@ export function ReportBoard({ data }: { data: ReportData }) {
       <ReceiptSheet
         open={receiptOpen}
         model={receiptModel}
+        isOwner={view.isOwner}
+        showGrossAndPayouts={showReceiptGrossAndPayouts}
+        savingPreference={savingReceiptPreference}
+        onToggleGrossAndPayouts={toggleReceiptGrossAndPayouts}
         onClose={() => setReceiptOpen(false)}
         onCopyText={copySummaryText}
       />
@@ -1156,11 +1196,19 @@ function getCanShareFilesSnapshot() {
 function ReceiptSheet({
   open,
   model,
+  isOwner,
+  showGrossAndPayouts,
+  savingPreference,
+  onToggleGrossAndPayouts,
   onClose,
   onCopyText,
 }: {
   open: boolean
   model: ReceiptModel
+  isOwner: boolean
+  showGrossAndPayouts: boolean
+  savingPreference: boolean
+  onToggleGrossAndPayouts: () => void
   onClose: () => void
   onCopyText: () => void
 }) {
@@ -1279,7 +1327,47 @@ function ReceiptSheet({
         </div>
       }
     >
-      <div className="bg-[#f4f5f6] p-4 dark:bg-muted">
+      <div className="grid gap-3">
+        {isOwner ? (
+          <div className="overflow-hidden bg-card dark:bg-secondary">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showGrossAndPayouts}
+              disabled={savingPreference}
+              onClick={onToggleGrossAndPayouts}
+              className="flex min-h-14 w-full items-center justify-between gap-3 px-3 py-2 text-left disabled:opacity-60"
+            >
+              <span>
+                <span className="block text-sm font-medium">
+                  Gross & worker payouts
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {showGrossAndPayouts
+                    ? "Shown on receipts for this car wash"
+                    : "Hidden — showing total income, expenses, and net"}
+                </span>
+              </span>
+              <span
+                className={cn(
+                  "relative h-8 w-14 shrink-0",
+                  showGrossAndPayouts ? "bg-primary" : "bg-border"
+                )}
+                aria-hidden="true"
+              >
+                <span
+                  className={cn(
+                    "absolute top-1 left-1 size-6 transition-transform duration-150",
+                    showGrossAndPayouts
+                      ? "translate-x-6 bg-primary-foreground"
+                      : "translate-x-0 bg-foreground"
+                  )}
+                />
+              </span>
+            </button>
+          </div>
+        ) : null}
+        <div className="bg-[#f4f5f6] p-4 dark:bg-muted">
         <div className="mx-auto w-full max-w-sm border border-black/15 bg-white p-5 font-mono text-xs text-black">
           <div className="border-b border-dashed border-black/20 pb-4 text-center">
             <div className="flex justify-center">
@@ -1349,6 +1437,7 @@ function ReceiptSheet({
             <span>Oza · Kigali</span>
             <span>All amounts in RWF</span>
           </div>
+        </div>
         </div>
       </div>
     </BottomSheet>

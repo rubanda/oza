@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@workspace/ui/components/button"
+import { cn } from "@workspace/ui/lib/utils"
 
 import { updateCarWash } from "@/actions/settings"
 import { Input, Label, Select } from "@/components/ui/field"
@@ -33,6 +34,7 @@ export function SettingsCarWashForm({
     defaultSettlementMode: SettlementMode
     settlementPeriod: SettlementPeriod
     creditWashPolicy: CreditWashPolicy
+    showReceiptGrossAndPayouts?: boolean
   }
   isOwner: boolean
 }) {
@@ -47,6 +49,9 @@ export function SettingsCarWashForm({
   const [creditWashPolicy, setCreditWashPolicy] = useState(
     carWash.creditWashPolicy
   )
+  const [showReceiptGrossAndPayouts, setShowReceiptGrossAndPayouts] = useState(
+    carWash.showReceiptGrossAndPayouts ?? true
+  )
   const [message, setMessage] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 
@@ -56,12 +61,14 @@ export function SettingsCarWashForm({
     setDefaultSettlementMode(carWash.defaultSettlementMode)
     setSettlementPeriod(carWash.settlementPeriod)
     setCreditWashPolicy(carWash.creditWashPolicy)
+    setShowReceiptGrossAndPayouts(carWash.showReceiptGrossAndPayouts ?? true)
   }, [
     carWash.name,
     carWash.location,
     carWash.defaultSettlementMode,
     carWash.settlementPeriod,
     carWash.creditWashPolicy,
+    carWash.showReceiptGrossAndPayouts,
   ])
 
   return (
@@ -77,6 +84,7 @@ export function SettingsCarWashForm({
           defaultSettlementMode,
           settlementPeriod,
           creditWashPolicy,
+          showReceiptGrossAndPayouts,
         })
         setPending(false)
         if (!result.ok) {
@@ -174,6 +182,47 @@ export function SettingsCarWashForm({
           </p>
         </div>
       ) : null}
+      <div className="grid gap-2">
+        <Label>Receipt</Label>
+        <div className="overflow-hidden bg-card dark:bg-secondary">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={showReceiptGrossAndPayouts}
+            disabled={!isOwner}
+            onClick={() =>
+              setShowReceiptGrossAndPayouts((current) => !current)
+            }
+            className="flex min-h-14 w-full items-center justify-between gap-3 px-3 py-2 text-left disabled:opacity-60"
+          >
+            <span>
+              <span className="block text-sm font-medium">
+                Show gross & worker payouts on receipts
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                Turn off if this car wash only wants total income, expenses, and
+                net profit on receipts.
+              </span>
+            </span>
+            <span
+              className={cn(
+                "relative h-8 w-14 shrink-0",
+                showReceiptGrossAndPayouts ? "bg-primary" : "bg-border"
+              )}
+              aria-hidden="true"
+            >
+              <span
+                className={cn(
+                  "absolute top-1 left-1 size-6 transition-transform duration-150",
+                  showReceiptGrossAndPayouts
+                    ? "translate-x-6 bg-primary-foreground"
+                    : "translate-x-0 bg-foreground"
+                )}
+              />
+            </span>
+          </button>
+        </div>
+      </div>
       {message ? <p className="text-sm">{message}</p> : null}
       {isOwner ? (
         <Button type="submit" className="min-h-12" disabled={pending}>

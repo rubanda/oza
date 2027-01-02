@@ -47,6 +47,10 @@
     {
       "idx": 6,
       "version": "7",
+<<<<<<< HEAD
+      "when": 1799000000000,
+      "tag": "0006_receipt_gross_payouts",
+=======
       "when": 1798800000000,
       "tag": "0006_settlement_period_credit_policy",
       "breakpoints": true
@@ -56,6 +60,7 @@
       "version": "7",
       "when": 1798900000000,
       "tag": "0007_customer_credit_fields",
+>>>>>>> main
       "breakpoints": true
     }
   ]

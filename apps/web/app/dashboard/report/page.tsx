@@ -44,6 +44,8 @@ async function ReportPageContent({
     <ReportBoard
       data={{
         carWashName: report.carWash?.name ?? "Oza",
+        showReceiptGrossAndPayouts:
+          report.carWash?.showReceiptGrossAndPayouts ?? true,
         range: selected.range,
         from: selected.from,
         to: selected.to,

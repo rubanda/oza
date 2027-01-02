@@ -35,6 +35,11 @@ const carWashSchema = z.object({
   defaultSettlementMode: z.enum(SETTLEMENT_MODES),
   settlementPeriod: z.enum(SETTLEMENT_PERIODS),
   creditWashPolicy: z.enum(CREDIT_WASH_POLICIES),
+  showReceiptGrossAndPayouts: z.boolean().optional(),
+})
+
+const receiptPreferencesSchema = z.object({
+  showReceiptGrossAndPayouts: z.boolean(),
 })
 
 const categorySchema = z.object({
@@ -103,7 +108,36 @@ export async function updateCarWash(input: unknown) {
   await db
     .update(carWashes)
     .set({
-      ...parsed.data,
+      name: parsed.data.name,
+      location: parsed.data.location,
+      defaultSettlementMode: parsed.data.defaultSettlementMode,
+      settlementPeriod: parsed.data.settlementPeriod,
+      creditWashPolicy: parsed.data.creditWashPolicy,
+      ...(parsed.data.showReceiptGrossAndPayouts !== undefined
+        ? {
+          showReceiptGrossAndPayouts:
+            parsed.data.showReceiptGrossAndPayouts,
+        }
+        : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(carWashes.id, carWashId))
+
+  refreshSettings()
+  return ok(undefined)
+}
+
+export async function updateReceiptPreferences(input: unknown) {
+  const { carWashId } = await requireOwnerSession()
+  const parsed = receiptPreferencesSchema.safeParse(input)
+  if (!parsed.success) {
+    return fail("Could not update receipt preferences.")
+  }
+
+  await db
+    .update(carWashes)
+    .set({
+      showReceiptGrossAndPayouts: parsed.data.showReceiptGrossAndPayouts,
       updatedAt: new Date(),
     })
     .where(eq(carWashes.id, carWashId))
@@ -274,47 +308,47 @@ export async function quickCreateVehicleCategory(input: unknown) {
 
   const [saved] = existing
     ? await db
-        .update(vehicleCategories)
-        .set({
-          name: parsed.data.name,
-          sizeCategory: parsed.data.sizeCategory,
-          basePrice: tierPricing.basePrice,
-          ownerCutAmount: tierPricing.ownerCutAmount,
-          workerDefaultShare: tierPricing.workerDefaultShare,
-          cleaningPrice: tierPricing.cleaningPrice,
-          cleaningOwnerCut: tierPricing.cleaningOwnerCut,
-          cleaningWorkerShare: tierPricing.cleaningWorkerShare,
-          allowsSimonize,
-          isActive: true,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(vehicleCategories.id, existing.id),
-            eq(vehicleCategories.carWashId, carWashId)
-          )
+      .update(vehicleCategories)
+      .set({
+        name: parsed.data.name,
+        sizeCategory: parsed.data.sizeCategory,
+        basePrice: tierPricing.basePrice,
+        ownerCutAmount: tierPricing.ownerCutAmount,
+        workerDefaultShare: tierPricing.workerDefaultShare,
+        cleaningPrice: tierPricing.cleaningPrice,
+        cleaningOwnerCut: tierPricing.cleaningOwnerCut,
+        cleaningWorkerShare: tierPricing.cleaningWorkerShare,
+        allowsSimonize,
+        isActive: true,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(vehicleCategories.id, existing.id),
+          eq(vehicleCategories.carWashId, carWashId)
         )
-        .returning()
+      )
+      .returning()
     : await db
-        .insert(vehicleCategories)
-        .values({
-          id: createId(),
-          carWashId,
-          name: parsed.data.name,
-          make: "",
-          model: "",
-          sizeCategory: parsed.data.sizeCategory,
-          typicalCapacityOrBody: "",
-          vehicleType: "",
-          basePrice: tierPricing.basePrice,
-          ownerCutAmount: tierPricing.ownerCutAmount,
-          workerDefaultShare: tierPricing.workerDefaultShare,
-          cleaningPrice: tierPricing.cleaningPrice,
-          cleaningOwnerCut: tierPricing.cleaningOwnerCut,
-          cleaningWorkerShare: tierPricing.cleaningWorkerShare,
-          allowsSimonize,
-        })
-        .returning()
+      .insert(vehicleCategories)
+      .values({
+        id: createId(),
+        carWashId,
+        name: parsed.data.name,
+        make: "",
+        model: "",
+        sizeCategory: parsed.data.sizeCategory,
+        typicalCapacityOrBody: "",
+        vehicleType: "",
+        basePrice: tierPricing.basePrice,
+        ownerCutAmount: tierPricing.ownerCutAmount,
+        workerDefaultShare: tierPricing.workerDefaultShare,
+        cleaningPrice: tierPricing.cleaningPrice,
+        cleaningOwnerCut: tierPricing.cleaningOwnerCut,
+        cleaningWorkerShare: tierPricing.cleaningWorkerShare,
+        allowsSimonize,
+      })
+      .returning()
 
   if (!saved) {
     return fail("Could not add vehicle. Try again.")
