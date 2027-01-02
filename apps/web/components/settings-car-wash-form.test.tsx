@@ -51,6 +51,7 @@ describe("SettingsCarWashForm", () => {
       name: "Oza Kigali",
       location: "Kigali",
       defaultSettlementMode: "OWNER_CUT",
+      showReceiptGrossAndPayouts: true,
     })
     expect(toastSuccess).toHaveBeenCalledWith("Car wash settings saved")
     expect(select.value).toBe("OWNER_CUT")
@@ -64,6 +65,7 @@ describe("SettingsCarWashForm", () => {
       name: "Oza Kigali",
       location: "Remera",
       defaultSettlementMode: "OWNER_CUT",
+      showReceiptGrossAndPayouts: true,
     })
     expect(select.value).toBe("OWNER_CUT")
   })
@@ -105,5 +107,66 @@ describe("SettingsCarWashForm", () => {
         "Worker collects from the customer and remits the owner's cut. Applies to all new washes for this car wash."
       )
     ).toBeTruthy()
+  })
+
+  it("toggles the receipt gross & worker payouts preference and syncs from props", async () => {
+    const user = userEvent.setup()
+    updateCarWash.mockResolvedValue({ ok: true, data: undefined })
+
+    const { rerender } = render(
+      <SettingsCarWashForm
+        carWash={{
+          name: "Oza Kigali",
+          location: "Kigali",
+          defaultSettlementMode: "PAY_AT_COUNTER",
+          showReceiptGrossAndPayouts: true,
+        }}
+        isOwner
+      />
+    )
+
+    const toggle = screen.getByRole("switch", {
+      name: /Show gross & worker payouts on receipts/i,
+    })
+    expect(toggle.getAttribute("aria-checked")).toBe("true")
+
+    await user.click(toggle)
+    expect(toggle.getAttribute("aria-checked")).toBe("false")
+
+    await user.click(screen.getByRole("button", { name: "Save car wash" }))
+
+    expect(updateCarWash).toHaveBeenCalledWith({
+      name: "Oza Kigali",
+      location: "Kigali",
+      defaultSettlementMode: "PAY_AT_COUNTER",
+      showReceiptGrossAndPayouts: false,
+    })
+
+    rerender(
+      <SettingsCarWashForm
+        carWash={{
+          name: "Oza Kigali",
+          location: "Kigali",
+          defaultSettlementMode: "PAY_AT_COUNTER",
+          showReceiptGrossAndPayouts: false,
+        }}
+        isOwner
+      />
+    )
+    expect(toggle.getAttribute("aria-checked")).toBe("false")
+
+    rerender(
+      <SettingsCarWashForm
+        carWash={{
+          name: "Oza Kigali",
+          location: "Kigali",
+          defaultSettlementMode: "PAY_AT_COUNTER",
+          showReceiptGrossAndPayouts: true,
+        }}
+        isOwner
+      />
+    )
+
+    expect(toggle.getAttribute("aria-checked")).toBe("true")
   })
 })

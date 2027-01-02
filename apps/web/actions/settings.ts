@@ -31,6 +31,11 @@ const carWashSchema = z.object({
   name: z.string().trim().min(2).max(80),
   location: z.string().trim().max(120),
   defaultSettlementMode: z.enum(SETTLEMENT_MODES),
+  showReceiptGrossAndPayouts: z.boolean().optional(),
+})
+
+const receiptPreferencesSchema = z.object({
+  showReceiptGrossAndPayouts: z.boolean(),
 })
 
 const categorySchema = z.object({
@@ -98,7 +103,34 @@ export async function updateCarWash(input: unknown) {
   await db
     .update(carWashes)
     .set({
-      ...parsed.data,
+      name: parsed.data.name,
+      location: parsed.data.location,
+      defaultSettlementMode: parsed.data.defaultSettlementMode,
+      ...(parsed.data.showReceiptGrossAndPayouts !== undefined
+        ? {
+            showReceiptGrossAndPayouts:
+              parsed.data.showReceiptGrossAndPayouts,
+          }
+        : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(carWashes.id, carWashId))
+
+  refreshSettings()
+  return ok(undefined)
+}
+
+export async function updateReceiptPreferences(input: unknown) {
+  const { carWashId } = await requireOwnerSession()
+  const parsed = receiptPreferencesSchema.safeParse(input)
+  if (!parsed.success) {
+    return fail("Could not update receipt preferences.")
+  }
+
+  await db
+    .update(carWashes)
+    .set({
+      showReceiptGrossAndPayouts: parsed.data.showReceiptGrossAndPayouts,
       updatedAt: new Date(),
     })
     .where(eq(carWashes.id, carWashId))

@@ -24,6 +24,7 @@ export type ReceiptModelInput = {
   to: string
   isOwner: boolean
   isSingleDay: boolean
+  showGrossAndPayouts?: boolean
   totals: Pick<
     ReportTotals,
     | "cars"
@@ -51,21 +52,33 @@ function slugifyName(name: string) {
 }
 
 export function buildReceiptModel(input: ReceiptModelInput): ReceiptModel {
+  const showGrossAndPayouts =
+    !input.isOwner || (input.showGrossAndPayouts ?? true)
   const uncollected =
     input.totals.pendingRemittances + input.totals.unpaidCounter
   const revenueRows: ReceiptRow[] = [
     { label: "Cars", value: String(input.totals.cars), emphasis: "strong" },
-    { label: "Gross", value: formatRwf(input.totals.gross), emphasis: "normal" },
-    {
-      label: "Worker payouts",
-      value: formatDeduction(input.totals.workerEarnings),
-      emphasis: "muted",
-    },
+    ...(showGrossAndPayouts
+      ? [
+          {
+            label: "Gross",
+            value: formatRwf(input.totals.gross),
+            emphasis: "normal" as const,
+          },
+          {
+            label: "Worker payouts",
+            value: formatDeduction(input.totals.workerEarnings),
+            emphasis: "muted" as const,
+          },
+        ]
+      : []),
     ...(input.isOwner && uncollected > 0
       ? [
           {
             label: "Pending",
-            value: formatDeduction(uncollected),
+            value: showGrossAndPayouts
+              ? formatDeduction(uncollected)
+              : formatRwf(uncollected),
             emphasis: "muted" as const,
           },
         ]

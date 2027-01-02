@@ -12,6 +12,7 @@ const prefetch = vi.fn()
 const createExpense = vi.fn()
 const deleteExpense = vi.fn()
 const settleWorker = vi.fn()
+const updateReceiptPreferences = vi.fn()
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -43,6 +44,11 @@ vi.mock("@/actions/expenses", () => ({
 
 vi.mock("@/actions/workers", () => ({
   settleWorker: (...args: unknown[]) => settleWorker(...args),
+}))
+
+vi.mock("@/actions/settings", () => ({
+  updateReceiptPreferences: (...args: unknown[]) =>
+    updateReceiptPreferences(...args),
 }))
 
 import { ReportBoard } from "./report-board"
@@ -832,5 +838,150 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
     expect(dialog.textContent).not.toContain("Total income")
     expect(dialog.textContent).not.toContain("Net profit")
     expect(dialog.textContent).not.toContain("35,500 RWF")
+    expect(
+      screen.queryByRole("switch", { name: /Gross & worker payouts/i })
+    ).toBeNull()
+  })
+
+  it("lets owners toggle Gross & worker payouts off and persists the preference", async () => {
+    const user = userEvent.setup()
+    updateReceiptPreferences.mockResolvedValue({ ok: true, data: undefined })
+
+    render(
+      <ReportBoard
+        data={{
+          ...reportData(),
+          isOwner: true,
+          showReceiptGrossAndPayouts: true,
+          totals: {
+            cars: 10,
+            cash: 28500,
+            mobileMoney: 0,
+            creditCollected: 0,
+            remittedCollected: 8000,
+            pendingRemittances: 0,
+            unpaidCounter: 0,
+            expenses: 1000,
+            gross: 60000,
+            workerEarnings: 23500,
+            ownerCut: 36500,
+            ownerCollected: 36500,
+            netOwnerProfit: 35500,
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole("button", { name: "Receipt" }))
+    const dialog = screen.getByRole("dialog", { name: "Receipt" })
+    const toggle = screen.getByRole("switch", {
+      name: /Gross & worker payouts/i,
+    })
+
+    expect(toggle.getAttribute("aria-checked")).toBe("true")
+    expect(dialog.textContent).toContain("60,000 RWF")
+    expect(dialog.textContent).toContain("Worker payouts")
+
+    await user.click(toggle)
+
+    expect(toggle.getAttribute("aria-checked")).toBe("false")
+    expect(dialog.textContent).toContain("Cars")
+    expect(dialog.textContent).toContain("Total income")
+    expect(dialog.textContent).toContain("Total expense")
+    expect(dialog.textContent).toContain("Net profit")
+    expect(dialog.textContent).not.toContain("60,000 RWF")
+    expect(dialog.textContent).not.toContain("Worker payouts")
+    expect(updateReceiptPreferences).toHaveBeenCalledWith({
+      showReceiptGrossAndPayouts: false,
+    })
+  })
+
+  it("reverts the Gross & worker payouts toggle when saving fails", async () => {
+    const user = userEvent.setup()
+    const toastError = vi.spyOn(toast, "error")
+    updateReceiptPreferences.mockResolvedValue({
+      ok: false,
+      error: "Could not save preference.",
+    })
+
+    render(
+      <ReportBoard
+        data={{
+          ...reportData(),
+          isOwner: true,
+          showReceiptGrossAndPayouts: true,
+          totals: {
+            cars: 10,
+            cash: 28500,
+            mobileMoney: 0,
+            creditCollected: 0,
+            remittedCollected: 8000,
+            pendingRemittances: 0,
+            unpaidCounter: 0,
+            expenses: 1000,
+            gross: 60000,
+            workerEarnings: 23500,
+            ownerCut: 36500,
+            ownerCollected: 36500,
+            netOwnerProfit: 35500,
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole("button", { name: "Receipt" }))
+    const dialog = screen.getByRole("dialog", { name: "Receipt" })
+    const toggle = screen.getByRole("switch", {
+      name: /Gross & worker payouts/i,
+    })
+
+    await user.click(toggle)
+
+    await waitFor(() => {
+      expect(toggle.getAttribute("aria-checked")).toBe("true")
+    })
+    expect(dialog.textContent).toContain("60,000 RWF")
+    expect(dialog.textContent).toContain("Worker payouts")
+    expect(toastError).toHaveBeenCalledWith("Could not save preference.")
+  })
+
+  it("starts with Gross & worker payouts hidden when saved preference is false", async () => {
+    const user = userEvent.setup()
+    render(
+      <ReportBoard
+        data={{
+          ...reportData(),
+          isOwner: true,
+          showReceiptGrossAndPayouts: false,
+          totals: {
+            cars: 10,
+            cash: 28500,
+            mobileMoney: 0,
+            creditCollected: 0,
+            remittedCollected: 8000,
+            pendingRemittances: 0,
+            unpaidCounter: 0,
+            expenses: 1000,
+            gross: 60000,
+            workerEarnings: 23500,
+            ownerCut: 36500,
+            ownerCollected: 36500,
+            netOwnerProfit: 35500,
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole("button", { name: "Receipt" }))
+    const dialog = screen.getByRole("dialog", { name: "Receipt" })
+    const toggle = screen.getByRole("switch", {
+      name: /Gross & worker payouts/i,
+    })
+
+    expect(toggle.getAttribute("aria-checked")).toBe("false")
+    expect(dialog.textContent).not.toContain("60,000 RWF")
+    expect(dialog.textContent).not.toContain("Worker payouts")
+    expect(dialog.textContent).toContain("Total income")
+    expect(dialog.textContent).toContain("Net profit")
   })
 })

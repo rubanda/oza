@@ -100,6 +100,86 @@ describe("buildReceiptModel", () => {
     ])
     expect(model.netProfit).toBeNull()
   })
+
+  it("hides Gross and Worker payouts for owners when showGrossAndPayouts is false", () => {
+    const model = buildReceiptModel({
+      carWashName: "KOBWA",
+      periodLabel: "Tue, Dec 29",
+      from: "2026-12-29",
+      to: "2026-12-29",
+      isOwner: true,
+      isSingleDay: true,
+      showGrossAndPayouts: false,
+      totals: baseTotals,
+    })
+
+    expect(model.revenueRows).toEqual([
+      { label: "Cars", value: "10", emphasis: "strong" },
+    ])
+    expect(model.summaryRows).toEqual([
+      { label: "Total income", value: "36,500 RWF", emphasis: "strong" },
+      { label: "Total expense", value: "−1,000 RWF", emphasis: "muted" },
+    ])
+    expect(model.netProfit).toEqual({
+      label: "Net profit",
+      value: "35,500 RWF",
+    })
+  })
+
+  it("formats Pending positively for owners when Gross and Worker payouts are hidden", () => {
+    const model = buildReceiptModel({
+      carWashName: "Oza Pilot Kigali",
+      periodLabel: "23 Dec 2026 – 29 Dec 2026",
+      from: "2026-12-23",
+      to: "2026-12-29",
+      isOwner: true,
+      isSingleDay: false,
+      showGrossAndPayouts: false,
+      totals: {
+        ...baseTotals,
+        pendingRemittances: 4000,
+        unpaidCounter: 2500,
+        ownerCollected: 30000,
+        netOwnerProfit: 29000,
+      },
+    })
+
+    expect(model.revenueRows).toEqual([
+      { label: "Cars", value: "10", emphasis: "strong" },
+      { label: "Pending", value: "6,500 RWF", emphasis: "muted" },
+    ])
+    expect(model.summaryRows).toEqual([
+      { label: "Total income", value: "30,000 RWF", emphasis: "strong" },
+      { label: "Total expense", value: "−1,000 RWF", emphasis: "muted" },
+    ])
+    expect(model.netProfit).toEqual({
+      label: "Net profit",
+      value: "29,000 RWF",
+    })
+  })
+
+  it("still shows Gross and Worker payouts for managers even when showGrossAndPayouts is false", () => {
+    const model = buildReceiptModel({
+      carWashName: "KOBWA",
+      periodLabel: "Tue, Dec 29",
+      from: "2026-12-29",
+      to: "2026-12-29",
+      isOwner: false,
+      isSingleDay: true,
+      showGrossAndPayouts: false,
+      totals: baseTotals,
+    })
+
+    expect(model.revenueRows).toEqual([
+      { label: "Cars", value: "10", emphasis: "strong" },
+      { label: "Gross", value: "60,000 RWF", emphasis: "normal" },
+      { label: "Worker payouts", value: "−23,500 RWF", emphasis: "muted" },
+    ])
+    expect(model.summaryRows).toEqual([
+      { label: "Total expense", value: "−1,000 RWF", emphasis: "muted" },
+    ])
+    expect(model.netProfit).toBeNull()
+  })
 })
 
 describe("buildPdfFromJpegBytes", () => {
