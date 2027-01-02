@@ -17,11 +17,12 @@ import { cn } from "@workspace/ui/lib/utils"
 import { createExpense } from "@/actions/expenses"
 import { settleWorker } from "@/actions/workers"
 import { BottomSheet } from "@/components/bottom-sheet"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Input } from "@/components/ui/field"
 import {
   addKigaliDays,
   formatKigaliMonthDay,
-  formatKigaliShortWeekday,
+  formatKigaliPeriod,
   formatKigaliWeekdayDate,
   kigaliToday,
 } from "@/lib/dates"
@@ -33,6 +34,8 @@ import {
   workerStatusTone,
 } from "@/lib/status"
 import {
+  partitionUnsettledDays,
+  unsettledRelativeLabel,
   workerDayStatus,
   workerDayStatusLabel,
   workerHasUnsettledBalance,
@@ -44,9 +47,13 @@ type WorkerRow = {
   cars: number
   earned: number
   remittanceOwed: number
+  deferredCreditCut?: number
   advances: number
   counterPayDue: number
   net: number
+  settlementPeriod?: "DAILY" | "WEEKLY" | "MONTHLY"
+  periodFrom?: string
+  periodTo?: string
   otherUnsettledDays?: WorkerUnsettledDay[]
 }
 
@@ -54,23 +61,23 @@ type Filter = "all" | "unsettled" | "collect"
 
 const ADVANCE_PRESETS = [500, 1000, 2000, 5000]
 
-function earlierDays(row: WorkerRow) {
+function otherUnsettledDays(row: WorkerRow) {
   return row.otherUnsettledDays ?? []
 }
 
-function earlierCollectAmount(row: WorkerRow) {
-  return earlierDays(row).reduce(
+function otherCollectAmount(row: WorkerRow) {
+  return otherUnsettledDays(row).reduce(
     (sum, day) => sum + (day.net < 0 ? Math.abs(day.net) : 0),
     0
   )
 }
 
 function isWorkerUnsettled(row: WorkerRow) {
-  return workerHasUnsettledBalance(row) || earlierDays(row).length > 0
+  return workerHasUnsettledBalance(row) || otherUnsettledDays(row).length > 0
 }
 
 function collectAmount(row: WorkerRow) {
-  return (row.net < 0 ? Math.abs(row.net) : 0) + earlierCollectAmount(row)
+  return (row.net < 0 ? Math.abs(row.net) : 0) + otherCollectAmount(row)
 }
 
 function workerDetail(row: WorkerRow) {
@@ -84,11 +91,27 @@ function workerDetail(row: WorkerRow) {
   return parts.join(" · ")
 }
 
-function earlierUnsettledSummary(days: WorkerUnsettledDay[]) {
+function periodRangeLabel(day: Pick<WorkerUnsettledDay, "date" | "to">) {
+  if (day.to && day.to !== day.date) {
+    return formatKigaliPeriod(day.date, day.to)
+  }
+  return formatKigaliMonthDay(day.date)
+}
+
+function periodWord(count: number) {
+  return count === 1 ? "period" : "periods"
+}
+
+function unsettledGroupSummary(
+  days: WorkerUnsettledDay[],
+  kind: "earlier" | "later" | "other"
+) {
   if (days.length === 0) return null
+  const kindLabel =
+    kind === "earlier" ? "earlier" : kind === "later" ? "later" : "other"
   if (days.length === 1) {
     const day = days[0]!
-    const label = `1 earlier day unsettled · ${formatKigaliMonthDay(day.date)}`
+    const label = `1 ${kindLabel} ${periodWord(1)} unsettled · ${periodRangeLabel(day)}`
     if (day.net < 0) return `${label} · Collect ${formatAmount(Math.abs(day.net))}`
     if (day.net > 0) return `${label} · Pay ${formatAmount(day.net)}`
     return label
@@ -97,10 +120,21 @@ function earlierUnsettledSummary(days: WorkerUnsettledDay[]) {
     (sum, day) => sum + (day.net < 0 ? Math.abs(day.net) : 0),
     0
   )
-  const base = `${days.length} earlier days unsettled`
+  const base = `${days.length} ${kindLabel} ${periodWord(days.length)} unsettled`
   return collectTotal > 0
     ? `${base} · Collect ${formatAmount(collectTotal)}`
     : base
+}
+
+function otherUnsettledSummary(days: WorkerUnsettledDay[], selectedDate: string) {
+  if (days.length === 0) return null
+  const { earlier, later } = partitionUnsettledDays(days, selectedDate)
+  const parts = [
+    unsettledGroupSummary(earlier, "earlier"),
+    unsettledGroupSummary(later, "later"),
+  ].filter(Boolean)
+  if (parts.length > 0) return parts.join(" · ")
+  return unsettledGroupSummary(days, "other")
 }
 
 function rankTier(row: WorkerRow) {
@@ -114,7 +148,7 @@ function settleLabel(row: WorkerRow) {
   if (row.net < 0) return `Collect ${formatRwf(Math.abs(row.net))} & Settle`
   if (row.net > 0) return `Pay ${formatRwf(row.net)} & Settle`
   if (workerHasUnsettledBalance(row)) return "Mark settled"
-  const other = earlierDays(row)
+  const other = otherUnsettledDays(row)
   if (other.length === 1) {
     const day = other[0]!
     const dayLabel = formatKigaliMonthDay(day.date)
@@ -257,11 +291,11 @@ export function WorkersBoard({
         <div className="overflow-hidden bg-card dark:bg-secondary">
           {visible.map((row, index) => {
             const status = workerDayStatus(row)
-            const otherDays = earlierDays(row)
+            const otherDays = otherUnsettledDays(row)
             const unsettled = isWorkerUnsettled(row)
             const statusTone = workerStatusTone(status, otherDays.length > 0)
-            const earlierCollect = earlierCollectAmount(row)
-            const earlierSummary = earlierUnsettledSummary(otherDays)
+            const otherCollect = otherCollectAmount(row)
+            const otherSummary = otherUnsettledSummary(otherDays, selectedDate)
 
             return (
               <button
@@ -297,14 +331,14 @@ export function WorkersBoard({
                   <span className="mt-0.5 block truncate text-sm text-muted-foreground tabular-nums">
                     {workerDetail(row)}
                   </span>
-                  {earlierSummary ? (
+                  {otherSummary ? (
                     <span
                       className={cn(
                         "mt-0.5 block truncate text-xs font-medium tabular-nums",
                         statusTextClass("warning")
                       )}
                     >
-                      {earlierSummary}
+                      {otherSummary}
                     </span>
                   ) : null}
                 </span>
@@ -328,8 +362,8 @@ export function WorkersBoard({
                         statusBadgeClass("warning")
                       )}
                     >
-                      {earlierCollect > 0
-                        ? `Collect ${formatAmount(earlierCollect)}`
+                      {otherCollect > 0
+                        ? `Collect ${formatAmount(otherCollect)}`
                         : "Not settled"}
                     </span>
                   ) : statusTone === "positive" ? (
@@ -382,17 +416,42 @@ function WorkerDetailSheet({
   onClose: () => void
   onMessage: (message: string | null) => void
 }) {
+  const router = useRouter()
   const [advanceOpen, setAdvanceOpen] = useState(false)
   const [amount, setAmount] = useState("")
   const [pending, setPending] = useState(false)
   const [settlingDate, setSettlingDate] = useState<string | null>(null)
+  const [confirmSettle, setConfirmSettle] = useState<{
+    from: string
+    to: string
+    closeOnSuccess: boolean
+    remittanceOwed: number
+    advances: number
+    counterPayDue: number
+    deferredCreditCut: number
+    net: number
+  } | null>(null)
   const parsedAmount = parseRwfInput(amount)
 
-  const otherDays = row ? earlierDays(row) : []
+  const otherDays = row ? otherUnsettledDays(row) : []
+  const { earlier: earlierDaysList, later: laterDaysList } =
+    partitionUnsettledDays(otherDays, date)
   const hasSelectedDayUnsettled = row ? workerHasUnsettledBalance(row) : false
   const canFooterSettle =
     Boolean(row) && (hasSelectedDayUnsettled || otherDays.length === 1)
   const unsettled = row ? isWorkerUnsettled(row) : false
+  const periodFrom = row?.periodFrom ?? date
+  const periodTo = row?.periodTo ?? date
+  const periodLabel =
+    periodFrom === periodTo
+      ? formatKigaliMonthDay(periodFrom)
+      : formatKigaliPeriod(periodFrom, periodTo)
+  const otherSectionTitle =
+    earlierDaysList.length > 0 && laterDaysList.length === 0
+      ? "Unsettled earlier periods"
+      : laterDaysList.length > 0 && earlierDaysList.length === 0
+        ? "Unsettled later periods"
+        : "Other unsettled periods"
 
   function resetAdvance() {
     setAdvanceOpen(false)
@@ -400,16 +459,21 @@ function WorkerDetailSheet({
   }
 
   async function addAdvance() {
-    if (!row || parsedAmount <= 0) return
+    if (!row || parsedAmount <= 0 || pending) return
     setPending(true)
+    const idempotencyKey =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `advance-${row.worker.id}-${parsedAmount}-${Date.now()}`
     const result = await createExpense({
       type: "ADVANCE",
       amount: parsedAmount,
       workerId: row.worker.id,
       occurredOn: date,
+      idempotencyKey,
     })
-    setPending(false)
     if (!result.ok) {
+      setPending(false)
       onMessage(result.error)
       toast.error(result.error)
       return
@@ -419,50 +483,110 @@ function WorkerDetailSheet({
       description: row.worker.name,
     })
     resetAdvance()
+    router.refresh()
+    setPending(false)
   }
 
-  async function settleForDate(targetDate: string, closeOnSuccess: boolean) {
-    if (!row) return
+  function requestSettle(input: {
+    from: string
+    to: string
+    closeOnSuccess: boolean
+    remittanceOwed: number
+    advances: number
+    counterPayDue: number
+    deferredCreditCut?: number
+    net: number
+  }) {
+    setConfirmSettle({
+      from: input.from,
+      to: input.to,
+      closeOnSuccess: input.closeOnSuccess,
+      remittanceOwed: input.remittanceOwed,
+      advances: input.advances,
+      counterPayDue: input.counterPayDue,
+      deferredCreditCut: input.deferredCreditCut ?? 0,
+      net: input.net,
+    })
+  }
+
+  async function settleForRange(
+    from: string,
+    to: string,
+    closeOnSuccess: boolean
+  ) {
+    if (!row || pending) return
     setPending(true)
-    setSettlingDate(targetDate)
+    setSettlingDate(from)
+    const idempotencyKey =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `settle-${row.worker.id}-${from}-${to}-${Date.now()}`
     const result = await settleWorker({
       workerId: row.worker.id,
-      date: targetDate,
+      date: from,
+      from,
+      to,
+      confirmed: true,
+      idempotencyKey,
     })
-    setPending(false)
     setSettlingDate(null)
+    setConfirmSettle(null)
     if (!result.ok) {
+      setPending(false)
       onMessage(result.error)
       toast.error(result.error)
       return
     }
     onMessage(null)
     toast.success(
-      targetDate === date
+      from === periodFrom && to === periodTo
         ? `${row.worker.name} settled`
-        : `${row.worker.name} settled for ${formatKigaliMonthDay(targetDate)}`
+        : `${row.worker.name} settled for ${formatKigaliPeriod(from, to)}`
     )
+    router.refresh()
+    setPending(false)
     if (closeOnSuccess) onClose()
   }
 
   async function handleFooterSettle() {
     if (!row) return
     if (hasSelectedDayUnsettled) {
-      await settleForDate(date, otherDays.length === 0)
+      requestSettle({
+        from: periodFrom,
+        to: periodTo,
+        closeOnSuccess: otherDays.length === 0,
+        remittanceOwed: row.remittanceOwed,
+        advances: row.advances,
+        counterPayDue: row.counterPayDue,
+        deferredCreditCut: row.deferredCreditCut,
+        net: row.net,
+      })
       return
     }
     if (otherDays.length === 1) {
-      await settleForDate(otherDays[0]!.date, true)
+      const day = otherDays[0]!
+      requestSettle({
+        from: day.date,
+        to: day.to ?? day.date,
+        closeOnSuccess: true,
+        remittanceOwed: day.remittanceOwed,
+        advances: day.advances,
+        counterPayDue: day.counterPayDue,
+        deferredCreditCut: day.deferredCreditCut,
+        net: day.net,
+      })
     }
   }
 
   return (
+    <>
     <BottomSheet
       open={row != null}
       title={row?.worker.name ?? "Worker"}
       hideHeader
       onClose={() => {
         resetAdvance()
+        setConfirmSettle(null)
         onClose()
       }}
       footer={
@@ -487,8 +611,8 @@ function WorkerDetailSheet({
               </p>
               <p className="mt-1 text-sm text-muted-foreground">
                 {row.worker.phone || "No phone"} · {row.cars}{" "}
-                {row.cars === 1 ? "car" : "cars"}{" "}
-                {isToday ? "today" : `on ${formatKigaliMonthDay(date)}`}
+                {row.cars === 1 ? "car" : "cars"} · {periodLabel}
+                {isToday && periodFrom === periodTo ? " (today)" : ""}
               </p>
               <div className="mt-2">
                 {unsettled ? (
@@ -567,6 +691,16 @@ function WorkerDetailSheet({
                 {formatRwf(row.advances)}
               </p>
             </div>
+            {(row.deferredCreditCut ?? 0) > 0 ? (
+              <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-3">
+                <p className="text-sm text-muted-foreground">
+                  Credit excluded
+                </p>
+                <p className="font-medium tabular-nums text-muted-foreground">
+                  {formatRwf(row.deferredCreditCut ?? 0)}
+                </p>
+              </div>
+            ) : null}
           </div>
 
           {otherDays.length > 0 ? (
@@ -577,11 +711,12 @@ function WorkerDetailSheet({
                   statusTextClass("warning")
                 )}
               >
-                Unsettled earlier days
+                {otherSectionTitle}
               </p>
               <div className="overflow-hidden bg-muted">
                 {otherDays.map((day, index) => {
                   const isSettlingDay = settlingDate === day.date
+                  const relative = unsettledRelativeLabel(day, date)
                   const dayActionLabel = isSettlingDay
                     ? "Settling..."
                     : day.net < 0
@@ -592,7 +727,7 @@ function WorkerDetailSheet({
 
                   return (
                     <div
-                      key={day.date}
+                      key={`${day.date}-${day.to ?? day.date}`}
                       className={cn(
                         "flex min-h-14 items-center justify-between gap-3 px-3 py-2.5",
                         index > 0 ? "border-t border-border" : ""
@@ -600,8 +735,12 @@ function WorkerDetailSheet({
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-medium">
-                          {formatKigaliShortWeekday(day.date)},{" "}
-                          {formatKigaliMonthDay(day.date)}
+                          {periodRangeLabel(day)}
+                          {relative !== "other" ? (
+                            <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                              ({relative})
+                            </span>
+                          ) : null}
                         </p>
                         <p className="text-xs text-muted-foreground tabular-nums">
                           {day.cars} {day.cars === 1 ? "car" : "cars"}
@@ -618,10 +757,18 @@ function WorkerDetailSheet({
                         className="min-h-11 shrink-0 px-3 text-sm tabular-nums"
                         disabled={pending}
                         onClick={() =>
-                          settleForDate(
-                            day.date,
-                            !hasSelectedDayUnsettled && otherDays.length === 1
-                          )
+                          requestSettle({
+                            from: day.date,
+                            to: day.to ?? day.date,
+                            closeOnSuccess:
+                              !hasSelectedDayUnsettled &&
+                              otherDays.length === 1,
+                            remittanceOwed: day.remittanceOwed,
+                            advances: day.advances,
+                            counterPayDue: day.counterPayDue,
+                            deferredCreditCut: day.deferredCreditCut,
+                            net: day.net,
+                          })
                         }
                       >
                         {dayActionLabel}
@@ -693,5 +840,84 @@ function WorkerDetailSheet({
         </div>
       ) : null}
     </BottomSheet>
+    <ConfirmDialog
+      open={confirmSettle != null && row != null}
+      title="Confirm settlement"
+      description={
+        confirmSettle
+          ? formatKigaliPeriod(confirmSettle.from, confirmSettle.to)
+          : undefined
+      }
+      confirmLabel={
+        confirmSettle
+          ? confirmSettle.net < 0
+            ? `Collect ${formatRwf(Math.abs(confirmSettle.net))} & settle`
+            : confirmSettle.net > 0
+              ? `Pay ${formatRwf(confirmSettle.net)} & settle`
+              : "Confirm settle"
+          : "Confirm settle"
+      }
+      pending={pending}
+      pendingLabel="Settling..."
+      onCancel={() => {
+        if (!pending) setConfirmSettle(null)
+      }}
+      onConfirm={() => {
+        if (!confirmSettle) return
+        void settleForRange(
+          confirmSettle.from,
+          confirmSettle.to,
+          confirmSettle.closeOnSuccess
+        )
+      }}
+    >
+      {confirmSettle ? (
+        <div className="grid gap-2 text-sm">
+          <div className="flex justify-between gap-3">
+            <span className="text-muted-foreground">Owner cut to remit</span>
+            <span className="tabular-nums">
+              {formatRwf(confirmSettle.remittanceOwed)}
+            </span>
+          </div>
+          <div className="flex justify-between gap-3">
+            <span className="text-muted-foreground">Advances to recover</span>
+            <span className="tabular-nums">
+              {formatRwf(confirmSettle.advances)}
+            </span>
+          </div>
+          {confirmSettle.counterPayDue > 0 ? (
+            <div className="flex justify-between gap-3">
+              <span className="text-muted-foreground">Pay worker share</span>
+              <span className="tabular-nums">
+                {formatRwf(confirmSettle.counterPayDue)}
+              </span>
+            </div>
+          ) : null}
+          {confirmSettle.deferredCreditCut > 0 ? (
+            <div className="flex justify-between gap-3">
+              <span className="text-muted-foreground">
+                Credit washes excluded
+              </span>
+              <span className="tabular-nums text-muted-foreground">
+                {formatRwf(confirmSettle.deferredCreditCut)}
+              </span>
+            </div>
+          ) : null}
+          <div className="flex justify-between gap-3 border-t border-border pt-2 font-medium">
+            <span>
+              {confirmSettle.net < 0
+                ? "Collect from worker"
+                : confirmSettle.net > 0
+                  ? "Pay worker"
+                  : "Net"}
+            </span>
+            <span className="tabular-nums">
+              {formatRwf(Math.abs(confirmSettle.net))}
+            </span>
+          </div>
+        </div>
+      ) : null}
+    </ConfirmDialog>
+    </>
   )
 }

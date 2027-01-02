@@ -5,12 +5,19 @@ import {
   toKigaliHour,
 } from "@/lib/dates"
 import { formatRwf } from "@/lib/money"
+import {
+  isCustomerPaymentCollected,
+  isDeferredCreditOwnerCut,
+  isOwnerCutCollected as settlementIsOwnerCutCollected,
+  type CreditWashPolicy,
+} from "@/lib/settlement"
 import { isWashRemitted } from "@/lib/wash"
 
 export type ReportSettlementMode = "OWNER_CUT" | "PAY_AT_COUNTER"
 export type ReportPaymentStatus =
   "UNPAID" | "CASH" | "MOMO" | "AIRTEL_MONEY" | "CREDIT" | "REMITTED"
 export type ReportWashStatus = "IN_PROGRESS" | "DONE" | "VOIDED"
+export type ReportCreditWashPolicy = CreditWashPolicy
 
 export type ReportJobInput = {
   id: string
@@ -39,6 +46,9 @@ export type ReportAssignmentInput = {
 
 export type ReportExpenseInput = {
   amount: number
+  /** When omitted, treated as an operating expense (not an advance). */
+  type?: string
+  settledAt?: Date | string | null
 }
 
 export type ReportTotals = {
@@ -49,12 +59,43 @@ export type ReportTotals = {
   remittedCollected: number
   pendingRemittances: number
   unpaidCounter: number
+  deferredCredit: number
+  /** Operating expenses only — advances are excluded (recovered via worker settlement). */
   expenses: number
+  /** Cash advances given in the period (tracked in worker balance, not P&L). */
+  advances: number
+  /** Unsettled advances still owed back by workers. */
+  advancesOutstanding: number
   gross: number
   workerEarnings: number
   ownerCut: number
   ownerCollected: number
   netOwnerProfit: number
+}
+
+export function isAdvanceExpense(expense: ReportExpenseInput) {
+  return expense.type === "ADVANCE"
+}
+
+/**
+ * Split expenses so advances are not double-counted against owner profit.
+ * Advances are loans recovered at settlement; operating costs reduce net.
+ */
+export function splitReportExpenses(expenses: ReportExpenseInput[]) {
+  let operating = 0
+  let advances = 0
+  let advancesOutstanding = 0
+
+  for (const expense of expenses) {
+    if (isAdvanceExpense(expense)) {
+      advances += expense.amount
+      if (!expense.settledAt) advancesOutstanding += expense.amount
+    } else {
+      operating += expense.amount
+    }
+  }
+
+  return { operating, advances, advancesOutstanding }
 }
 
 export type ReportCategoryTotal = {
@@ -103,10 +144,8 @@ export type ReportPendingWorker = {
 
 const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const
 
-const COUNTER_COLLECTED = new Set(["CASH", "MOMO", "AIRTEL_MONEY"])
-
 export function isCounterPaymentCollected(paymentStatus: string) {
-  return COUNTER_COLLECTED.has(paymentStatus)
+  return isCustomerPaymentCollected(paymentStatus)
 }
 
 export function workerShareTotal(
@@ -130,13 +169,7 @@ export function jobOwnerCut(job: ReportJobInput, workerShares: number) {
 }
 
 export function isOwnerCutCollected(job: ReportJobInput) {
-  if (job.status === "VOIDED") return false
-
-  if (job.settlementMode === "PAY_AT_COUNTER") {
-    return isCounterPaymentCollected(job.paymentStatus)
-  }
-
-  return isWashRemitted(job)
+  return settlementIsOwnerCutCollected(job)
 }
 
 export function jobOwnerCollected(job: ReportJobInput, workerShares: number) {
@@ -147,6 +180,16 @@ export function collectedOwnerBucket(
   job: ReportJobInput
 ): "cash" | "mobileMoney" | "creditCollected" | "remittedCollected" | null {
   if (!isOwnerCutCollected(job)) return null
+  // Remitted owner-cut money came from the washer, even if the customer is still
+  // on credit/unpaid — never bucket that as customer credit collected.
+  if (
+    job.settlementMode === "OWNER_CUT" &&
+    (job.paymentStatus === "CREDIT" ||
+      job.paymentStatus === "UNPAID" ||
+      job.paymentStatus === "REMITTED")
+  ) {
+    return "remittedCollected"
+  }
   if (job.paymentStatus === "CASH") return "cash"
   if (job.paymentStatus === "MOMO" || job.paymentStatus === "AIRTEL_MONEY") {
     return "mobileMoney"
@@ -158,7 +201,8 @@ export function collectedOwnerBucket(
 export function computeReportTotals(
   jobs: ReportJobInput[],
   assignments: ReportAssignmentInput[],
-  expenses: ReportExpenseInput[]
+  expenses: ReportExpenseInput[],
+  creditPolicy: ReportCreditWashPolicy = "EXCLUDE_UNTIL_PAID"
 ): {
   totals: ReportTotals
   categories: ReportCategoryTotal[]
@@ -184,6 +228,7 @@ export function computeReportTotals(
   let remittedCollected = 0
   let pendingRemittances = 0
   let unpaidCounter = 0
+  let deferredCredit = 0
   let ownerCut = 0
   let ownerCollected = 0
   let gross = 0
@@ -208,7 +253,9 @@ export function computeReportTotals(
     if (bucket === "creditCollected") creditCollected += collected
     if (bucket === "remittedCollected") remittedCollected += collected
 
-    if (job.settlementMode === "OWNER_CUT" && !isWashRemitted(job)) {
+    if (isDeferredCreditOwnerCut(job, creditPolicy)) {
+      deferredCredit += cut
+    } else if (job.settlementMode === "OWNER_CUT" && !isWashRemitted(job)) {
       pendingRemittances += cut
     }
 
@@ -242,10 +289,11 @@ export function computeReportTotals(
     }
   }
 
-  const expenseTotal = expenses.reduce(
-    (sum, expense) => sum + expense.amount,
-    0
-  )
+  const {
+    operating: expenseTotal,
+    advances,
+    advancesOutstanding,
+  } = splitReportExpenses(expenses)
 
   return {
     totals: {
@@ -256,7 +304,10 @@ export function computeReportTotals(
       remittedCollected,
       pendingRemittances,
       unpaidCounter,
+      deferredCredit,
       expenses: expenseTotal,
+      advances,
+      advancesOutstanding,
       gross,
       workerEarnings,
       ownerCut,
@@ -274,13 +325,15 @@ export function reportTotalsReconcile(totals: ReportTotals) {
     totals.ownerCut ===
       totals.ownerCollected +
         totals.pendingRemittances +
-        totals.unpaidCounter &&
+        totals.unpaidCounter +
+        totals.deferredCredit &&
     totals.ownerCollected ===
       totals.cash +
         totals.mobileMoney +
         totals.creditCollected +
         totals.remittedCollected &&
-    totals.netOwnerProfit === totals.ownerCollected - totals.expenses
+    totals.netOwnerProfit === totals.ownerCollected - totals.expenses &&
+    totals.advancesOutstanding <= totals.advances
   )
 }
 
@@ -378,14 +431,14 @@ export function formatReportSummary(input: ReportSummaryInput): string {
   const rows: [string, string][] = input.isOwner
     ? [
         ["Cars", String(input.totals.cars)],
-        ["Total income", formatRwf(input.totals.ownerCollected)],
-        ["Total expense", formatRwf(input.totals.expenses)],
+        ["Owner's cut collected", formatRwf(input.totals.ownerCollected)],
+        ["Operating expense", formatRwf(input.totals.expenses)],
         ["Net", formatRwf(input.totals.netOwnerProfit)],
       ]
     : [
         ["Cars", String(input.totals.cars)],
         ["Gross", formatRwf(input.totals.gross)],
-        ["Total expense", formatRwf(input.totals.expenses)],
+        ["Operating expense", formatRwf(input.totals.expenses)],
       ]
 
   const labelWidth = Math.max(

@@ -10,6 +10,10 @@ import { cn } from "@workspace/ui/lib/utils"
 import { deleteWorker, saveWorker } from "@/actions/settings"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Input, Label, Select } from "@/components/ui/field"
+import {
+  SETTLEMENT_PERIOD_LABELS,
+  SETTLEMENT_PERIODS,
+} from "@/lib/constants"
 import { statusTextClass } from "@/lib/status"
 
 type Worker = {
@@ -18,25 +22,39 @@ type Worker = {
   phone: string
   commissionType: "DEFAULT" | "PERCENT" | "FIXED"
   commissionValue: number
+  settlementPeriod?: "DAILY" | "WEEKLY" | "MONTHLY" | null
   isActive: boolean
 }
 
 export function SettingsWorkerForm({
   worker,
   isOwner,
+  existingNames = [],
 }: {
   worker?: Worker
   isOwner: boolean
+  existingNames?: string[]
 }) {
   const router = useRouter()
   const [message, setMessage] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [confirmDeactivate, setConfirmDeactivate] = useState(false)
+  const [nameValue, setNameValue] = useState(worker?.name ?? "")
   const [commissionType, setCommissionType] = useState<
     Worker["commissionType"]
   >(worker?.commissionType ?? "DEFAULT")
+  const [settlementPeriod, setSettlementPeriod] = useState<
+    "INHERIT" | "DAILY" | "WEEKLY" | "MONTHLY"
+  >(worker?.settlementPeriod ?? "INHERIT")
   const isNew = !worker
   const showCommissionValue = commissionType !== "DEFAULT"
+  const duplicateNameWarning =
+    nameValue.trim().length > 0 &&
+    existingNames.some(
+      (name) =>
+        name.trim().toLowerCase() === nameValue.trim().toLowerCase() &&
+        name.trim().toLowerCase() !== (worker?.name ?? "").trim().toLowerCase()
+    )
 
   return (
     <>
@@ -55,6 +73,8 @@ export function SettingsWorkerForm({
               commissionType === "DEFAULT"
                 ? 0
                 : Number(formData.get("commissionValue") ?? 0),
+            settlementPeriod:
+              settlementPeriod === "INHERIT" ? null : settlementPeriod,
             isActive: isNew ? true : formData.get("isActive") === "on",
           })
           setPending(false)
@@ -77,11 +97,18 @@ export function SettingsWorkerForm({
           <Input
             id="name"
             name="name"
-            defaultValue={worker?.name}
+            value={nameValue}
+            onChange={(event) => setNameValue(event.target.value)}
             required
             autoComplete="name"
             disabled={!isOwner}
           />
+          {duplicateNameWarning ? (
+            <p className={cn("text-sm", statusTextClass("warning"))} role="status">
+              Another worker already uses this name. Add a phone number so they
+              can be told apart when assigning washes.
+            </p>
+          ) : null}
         </div>
         <div className="grid gap-2">
           <Label htmlFor="phone">Phone</Label>
@@ -135,6 +162,34 @@ export function SettingsWorkerForm({
             Uses the worker share from the vehicle category.
           </p>
         )}
+        <div className="grid gap-2">
+          <Label htmlFor="settlementPeriod">Settlement period</Label>
+          <Select
+            id="settlementPeriod"
+            name="settlementPeriod"
+            value={settlementPeriod}
+            disabled={!isOwner}
+            onChange={(event) =>
+              setSettlementPeriod(
+                event.target.value as
+                  | "INHERIT"
+                  | "DAILY"
+                  | "WEEKLY"
+                  | "MONTHLY"
+              )
+            }
+          >
+            <option value="INHERIT">Same as car wash</option>
+            {SETTLEMENT_PERIODS.map((period) => (
+              <option key={period} value={period}>
+                {SETTLEMENT_PERIOD_LABELS[period]}
+              </option>
+            ))}
+          </Select>
+          <p className="text-sm text-muted-foreground">
+            Optional override for this washer only.
+          </p>
+        </div>
         {worker && isOwner ? (
           <label className="flex min-h-12 items-center gap-2 text-sm">
             <input

@@ -14,6 +14,7 @@ import {
 import { BottomSheet } from "@/components/bottom-sheet"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { EquipmentAlert } from "@/components/equipment-alert"
+import { Input } from "@/components/ui/field"
 import { elapsedLabel } from "@/lib/dates"
 import { formatRwf } from "@/lib/money"
 import {
@@ -54,6 +55,10 @@ type QueueJob = {
   paymentStatus: PaymentStatus
   remittedAt: string | null
   startedAt: string
+  completedAt?: string | null
+  customerName?: string
+  customerPhone?: string
+  notes?: string
   workers: { workerName: string; shareAmount: number }[]
 }
 
@@ -155,8 +160,8 @@ export function QueueBoard({
           Queue
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Today&apos;s washes, payments, and remittances. The sidebar Queue
-          count is washes still in progress.
+          Today&apos;s washes, payments, and remittances. The Queue count shows
+          washes still in progress.
         </p>
       </div>
 
@@ -229,9 +234,14 @@ export function QueueBoard({
                       {formatPlate(job.plate)}
                     </span>
                     <span className="mt-0.5 block truncate text-sm text-muted-foreground">
-                      {job.categoryName} · {washServiceSummary(job)} ·{" "}
-                      {fullWorkerNames(job.workers)} ·{" "}
-                      {elapsedLabel(job.startedAt)}
+                      <span className="break-words">
+                        {job.categoryName} · {washServiceSummary(job)} ·{" "}
+                        {fullWorkerNames(job.workers)} ·{" "}
+                        {elapsedLabel(
+                          job.startedAt,
+                          job.completedAt ?? undefined
+                        )}
+                      </span>
                     </span>
                     {stale ? (
                       <span
@@ -325,6 +335,12 @@ function WashDetailSheet({
   const showRemittance = job?.settlementMode === "OWNER_CUT"
   const [confirmVoid, setConfirmVoid] = useState(false)
   const [voidPending, setVoidPending] = useState(false)
+  const [creditCustomerName, setCreditCustomerName] = useState(
+    job?.customerName ?? ""
+  )
+  const [creditCustomerPhone, setCreditCustomerPhone] = useState(
+    job?.customerPhone ?? ""
+  )
   const paid = job != null && job.paymentStatus !== "UNPAID"
   const voidWarnings = [
     job?.status === "DONE" ? "This wash is already marked done." : null,
@@ -404,7 +420,8 @@ function WashDetailSheet({
               </p>
               <p className="mt-1 text-sm text-muted-foreground">
                 {job.categoryName} · {washServiceSummary(job)} ·{" "}
-                {fullWorkerNames(job.workers)} · {elapsedLabel(job.startedAt)}
+                {fullWorkerNames(job.workers)} ·{" "}
+                {elapsedLabel(job.startedAt, job.completedAt ?? undefined)}
               </p>
               {isStaleWash(job) ? (
                 <p
@@ -413,7 +430,8 @@ function WashDetailSheet({
                     statusTextClass("warning")
                   )}
                 >
-                  {staleWashLabel(job)} · started {elapsedLabel(job.startedAt)}{" "}
+                  {staleWashLabel(job)} · started{" "}
+                  {elapsedLabel(job.startedAt, job.completedAt ?? undefined)}{" "}
                   ago
                 </p>
               ) : null}
@@ -477,11 +495,25 @@ function WashDetailSheet({
                             job.paymentStatus === "REMITTED"
                               ? (job.remittedAt ?? new Date().toISOString())
                               : job.remittedAt,
+                          customerName:
+                            option.value === "CREDIT"
+                              ? creditCustomerName
+                              : job.customerName,
+                          customerPhone:
+                            option.value === "CREDIT"
+                              ? creditCustomerPhone
+                              : job.customerPhone,
                         },
                         () =>
                           updatePaymentStatus({
                             washJobId: job.id,
                             paymentStatus: option.value,
+                            ...(option.value === "CREDIT"
+                              ? {
+                                  customerName: creditCustomerName.trim(),
+                                  customerPhone: creditCustomerPhone.trim(),
+                                }
+                              : {}),
                           }),
                         {
                           title: `Payment updated to ${option.label}`,
@@ -501,10 +533,32 @@ function WashDetailSheet({
                 )
               })}
             </div>
-            {job.paymentStatus === "CREDIT" ? (
-              <p className={cn("text-sm", statusTextClass("warning"))}>
-                This wash is marked as credit.
-              </p>
+            {selectedPayment === "CREDIT" || job.paymentStatus === "CREDIT" ? (
+              <div className="grid gap-3">
+                <p className={cn("text-sm", statusTextClass("warning"))}>
+                  Credit wash — optional who owes it:
+                </p>
+                <Input
+                  value={creditCustomerName}
+                  onChange={(event) => setCreditCustomerName(event.target.value)}
+                  placeholder="Customer name"
+                  maxLength={80}
+                  aria-label="Credit customer name"
+                />
+                <Input
+                  value={creditCustomerPhone}
+                  onChange={(event) =>
+                    setCreditCustomerPhone(event.target.value)
+                  }
+                  placeholder="Phone"
+                  inputMode="tel"
+                  maxLength={30}
+                  aria-label="Credit customer phone"
+                />
+                {job.notes ? (
+                  <p className="text-sm text-muted-foreground">{job.notes}</p>
+                ) : null}
+              </div>
             ) : null}
           </div>
 

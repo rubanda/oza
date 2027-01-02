@@ -42,6 +42,14 @@ import {
   type ReportPendingWorker,
 } from "@/lib/report"
 import { DASHBOARD_CACHE_TAG } from "@/lib/revalidate-dashboard"
+import {
+  computeWorkerSettlementBreakdown,
+  ownerCutCountsTowardRemittance,
+  resolveWorkerSettlementPeriod,
+  settlementPeriodBounds,
+  type CreditWashPolicy,
+  type SettlementPeriod,
+} from "@/lib/settlement"
 import { isWashRemitted } from "@/lib/wash"
 import {
   workerHasUnsettledBalance,
@@ -427,6 +435,7 @@ type BreakdownJob = {
   settlementMode: (typeof washJobs.$inferSelect)["settlementMode"]
   paymentStatus: (typeof washJobs.$inferSelect)["paymentStatus"]
   remittedAt: Date | null
+  status?: (typeof washJobs.$inferSelect)["status"]
 }
 
 type BreakdownAssignment = {
@@ -446,104 +455,35 @@ function computeWorkerDayBreakdown(
   staff: (typeof workers.$inferSelect)[],
   jobs: BreakdownJob[],
   assignments: BreakdownAssignment[],
-  advances: BreakdownAdvance[]
+  advances: BreakdownAdvance[],
+  creditPolicy: CreditWashPolicy = "EXCLUDE_UNTIL_PAID"
 ) {
-  const jobsById = new Map(jobs.map((job) => [job.id, job]))
-  const jobShareTotals = new Map<string, { shareSum: number; teamSize: number }>()
-  const assignmentsByWorkerId = new Map<string, BreakdownAssignment[]>()
-
-  for (const assignment of assignments) {
-    const agg = jobShareTotals.get(assignment.washJobId)
-    if (agg) {
-      agg.shareSum += assignment.shareAmount
-      agg.teamSize += 1
-    } else {
-      jobShareTotals.set(assignment.washJobId, {
-        shareSum: assignment.shareAmount,
-        teamSize: 1,
-      })
-    }
-
-    let list = assignmentsByWorkerId.get(assignment.workerId)
-    if (!list) {
-      list = []
-      assignmentsByWorkerId.set(assignment.workerId, list)
-    }
-    list.push(assignment)
-  }
-
-  const ownerCutPerWorkerByJobId = new Map<string, number>()
-  for (const job of jobs) {
-    if (job.settlementMode !== "OWNER_CUT" || isWashRemitted(job)) continue
-    const agg = jobShareTotals.get(job.id)
-    if (!agg) continue
-    const ownerCut = job.chargedAmount - agg.shareSum
-    ownerCutPerWorkerByJobId.set(
-      job.id,
-      Math.round(ownerCut / Math.max(agg.teamSize, 1))
-    )
-  }
-
-  const unsettledAdvancesByWorkerId = new Map<string, number>()
-  for (const expense of advances) {
-    if (!expense.workerId || expense.settledAt) continue
-    unsettledAdvancesByWorkerId.set(
-      expense.workerId,
-      (unsettledAdvancesByWorkerId.get(expense.workerId) ?? 0) + expense.amount
-    )
-  }
-
   return staff.map((worker) => {
-    const workerAssignments = assignmentsByWorkerId.get(worker.id) ?? []
-    let cars = 0
-    let earned = 0
-    let remittanceOwed = 0
-    let counterPayDue = 0
-    let pendingAssignments = 0
-
-    for (const assignment of workerAssignments) {
-      earned += assignment.shareAmount
-      if (assignment.settlementStatus === "PENDING") {
-        pendingAssignments += 1
-      }
-
-      const job = jobsById.get(assignment.washJobId)
-      if (!job) continue
-      cars += 1
-
-      if (
-        job.settlementMode === "OWNER_CUT" &&
-        !isWashRemitted(job) &&
-        assignment.settlementStatus !== "DEDUCTED"
-      ) {
-        remittanceOwed += ownerCutPerWorkerByJobId.get(job.id) ?? 0
-      } else if (
-        job.settlementMode === "PAY_AT_COUNTER" &&
-        assignment.settlementStatus === "PENDING"
-      ) {
-        counterPayDue += assignment.shareAmount
-      }
-    }
-
-    const advanceTotal = unsettledAdvancesByWorkerId.get(worker.id) ?? 0
-    const net = counterPayDue - remittanceOwed - advanceTotal
-
+    const breakdown = computeWorkerSettlementBreakdown(
+      worker.id,
+      jobs,
+      assignments,
+      advances,
+      creditPolicy
+    )
     return {
       worker,
-      cars,
-      earned,
-      remittanceOwed,
-      advances: advanceTotal,
-      counterPayDue,
-      net,
-      pendingAssignments,
+      cars: breakdown.cars,
+      earned: breakdown.earned,
+      remittanceOwed: breakdown.remittanceOwed,
+      deferredCreditCut: breakdown.deferredCreditCut,
+      advances: breakdown.advances,
+      counterPayDue: breakdown.counterPayDue,
+      net: breakdown.net,
+      pendingAssignments: breakdown.pendingAssignments,
     }
   })
 }
 
 export async function getWorkerDayBreakdown(carWashId: string, date = kigaliToday()) {
   const { start, end } = kigaliDayRange(date)
-  const [staff, jobs, assignments, advances] = await Promise.all([
+  const [carWash, staff, jobs, assignments, advances] = await Promise.all([
+    getCarWash(carWashId),
     db
       .select()
       .from(workers)
@@ -556,6 +496,7 @@ export async function getWorkerDayBreakdown(carWashId: string, date = kigaliToda
         settlementMode: washJobs.settlementMode,
         paymentStatus: washJobs.paymentStatus,
         remittedAt: washJobs.remittedAt,
+        status: washJobs.status,
       })
       .from(washJobs)
       .where(
@@ -600,30 +541,65 @@ export async function getWorkerDayBreakdown(carWashId: string, date = kigaliToda
       ),
   ])
 
-  return computeWorkerDayBreakdown(staff, jobs, assignments, advances)
+  const creditPolicy =
+    (carWash?.creditWashPolicy as CreditWashPolicy | undefined) ??
+    "EXCLUDE_UNTIL_PAID"
+
+  return computeWorkerDayBreakdown(
+    staff,
+    jobs,
+    assignments,
+    advances,
+    creditPolicy
+  )
 }
 
 export async function getWorkersBoardData(
   carWashId: string,
   date = kigaliToday()
 ) {
-  const { start, end } = kigaliDayRange(date)
-  const outsideDay = or(lt(washJobs.startedAt, start), gt(washJobs.startedAt, end))
+  const carWash = await getCarWash(carWashId)
+  const creditPolicy =
+    (carWash?.creditWashPolicy as CreditWashPolicy | undefined) ??
+    "EXCLUDE_UNTIL_PAID"
+  const defaultPeriod =
+    (carWash?.settlementPeriod as SettlementPeriod | undefined) ?? "DAILY"
+
+  // Use the widest period among workers so one query covers everyone's window.
+  const staff = await db
+    .select()
+    .from(workers)
+    .where(eq(workers.carWashId, carWashId))
+    .orderBy(workers.name)
+
+  const workerPeriods = new Map<string, SettlementPeriod>()
+  let widestFrom = date
+  let widestTo = date
+  for (const worker of staff) {
+    const period = resolveWorkerSettlementPeriod(
+      defaultPeriod,
+      worker.settlementPeriod as SettlementPeriod | null
+    )
+    workerPeriods.set(worker.id, period)
+    const bounds = settlementPeriodBounds(period, date)
+    if (bounds.from < widestFrom) widestFrom = bounds.from
+    if (bounds.to > widestTo) widestTo = bounds.to
+  }
+
+  const periodRange = kigaliPeriodRange(widestFrom, widestTo)
+  const outsidePeriod = or(
+    lt(washJobs.startedAt, periodRange.start),
+    gt(washJobs.startedAt, periodRange.end)
+  )
 
   const [
-    staff,
-    dayJobs,
-    dayAssignments,
-    dayAdvances,
+    periodJobs,
+    periodAssignments,
+    periodAdvances,
     otherUnremittedOwnerCutJobs,
     otherPendingCounterJobs,
     otherUnsettledAdvances,
   ] = await Promise.all([
-    db
-      .select()
-      .from(workers)
-      .where(eq(workers.carWashId, carWashId))
-      .orderBy(workers.name),
     db
       .select({
         id: washJobs.id,
@@ -631,13 +607,15 @@ export async function getWorkersBoardData(
         settlementMode: washJobs.settlementMode,
         paymentStatus: washJobs.paymentStatus,
         remittedAt: washJobs.remittedAt,
+        status: washJobs.status,
+        startedAt: washJobs.startedAt,
       })
       .from(washJobs)
       .where(
         and(
           eq(washJobs.carWashId, carWashId),
-          gte(washJobs.startedAt, start),
-          lte(washJobs.startedAt, end),
+          gte(washJobs.startedAt, periodRange.start),
+          lte(washJobs.startedAt, periodRange.end),
           ne(washJobs.status, "VOIDED")
         )
       ),
@@ -654,8 +632,8 @@ export async function getWorkersBoardData(
         and(
           eq(washWorkers.carWashId, carWashId),
           eq(washJobs.carWashId, carWashId),
-          gte(washJobs.startedAt, start),
-          lte(washJobs.startedAt, end),
+          gte(washJobs.startedAt, periodRange.start),
+          lte(washJobs.startedAt, periodRange.end),
           ne(washJobs.status, "VOIDED")
         )
       ),
@@ -664,13 +642,15 @@ export async function getWorkersBoardData(
         workerId: expenses.workerId,
         amount: expenses.amount,
         settledAt: expenses.settledAt,
+        occurredOn: expenses.occurredOn,
       })
       .from(expenses)
       .where(
         and(
           eq(expenses.carWashId, carWashId),
-          eq(expenses.occurredOn, date),
-          eq(expenses.type, "ADVANCE")
+          eq(expenses.type, "ADVANCE"),
+          gte(expenses.occurredOn, widestFrom),
+          lte(expenses.occurredOn, widestTo)
         )
       ),
     db
@@ -680,13 +660,14 @@ export async function getWorkersBoardData(
         settlementMode: washJobs.settlementMode,
         paymentStatus: washJobs.paymentStatus,
         remittedAt: washJobs.remittedAt,
+        status: washJobs.status,
         startedAt: washJobs.startedAt,
       })
       .from(washJobs)
       .where(
         and(
           eq(washJobs.carWashId, carWashId),
-          outsideDay,
+          outsidePeriod,
           ne(washJobs.status, "VOIDED"),
           eq(washJobs.settlementMode, "OWNER_CUT"),
           isNull(washJobs.remittedAt),
@@ -700,6 +681,7 @@ export async function getWorkersBoardData(
         settlementMode: washJobs.settlementMode,
         paymentStatus: washJobs.paymentStatus,
         remittedAt: washJobs.remittedAt,
+        status: washJobs.status,
         startedAt: washJobs.startedAt,
       })
       .from(washJobs)
@@ -708,7 +690,7 @@ export async function getWorkersBoardData(
         and(
           eq(washJobs.carWashId, carWashId),
           eq(washWorkers.carWashId, carWashId),
-          outsideDay,
+          outsidePeriod,
           ne(washJobs.status, "VOIDED"),
           eq(washJobs.settlementMode, "PAY_AT_COUNTER"),
           eq(washWorkers.settlementStatus, "PENDING")
@@ -727,7 +709,7 @@ export async function getWorkersBoardData(
           eq(expenses.carWashId, carWashId),
           eq(expenses.type, "ADVANCE"),
           isNull(expenses.settledAt),
-          ne(expenses.occurredOn, date)
+          or(lt(expenses.occurredOn, widestFrom), gt(expenses.occurredOn, widestTo))
         )
       ),
   ])
@@ -737,6 +719,8 @@ export async function getWorkersBoardData(
     (typeof otherUnremittedOwnerCutJobs)[number]
   >()
   for (const job of otherUnremittedOwnerCutJobs) {
+    // Skip deferred credit under exclude policy — not settleable yet.
+    if (!ownerCutCountsTowardRemittance(job, creditPolicy)) continue
     otherJobsById.set(job.id, job)
   }
   for (const job of otherPendingCounterJobs) {
@@ -763,89 +747,127 @@ export async function getWorkersBoardData(
           )
       : []
 
-  const otherJobsByDate = new Map<string, typeof otherJobs>()
-  const otherJobDateById = new Map<string, string>()
-  const otherDatesSet = new Set<string>()
-
-  for (const job of otherJobs) {
-    const jobDate = toKigaliDate(job.startedAt)
-    if (jobDate === date) continue
-    otherJobDateById.set(job.id, jobDate)
-    otherDatesSet.add(jobDate)
-    let list = otherJobsByDate.get(jobDate)
-    if (!list) {
-      list = []
-      otherJobsByDate.set(jobDate, list)
-    }
-    list.push(job)
-  }
-
-  const otherAssignmentsByDate = new Map<string, typeof otherAssignments>()
-  for (const assignment of otherAssignments) {
-    const jobDate = otherJobDateById.get(assignment.washJobId)
-    if (!jobDate) continue
-    let list = otherAssignmentsByDate.get(jobDate)
-    if (!list) {
-      list = []
-      otherAssignmentsByDate.set(jobDate, list)
-    }
-    list.push(assignment)
-  }
-
-  const otherAdvancesByDate = new Map<string, typeof otherUnsettledAdvances>()
-  for (const advance of otherUnsettledAdvances) {
-    if (advance.occurredOn === date) continue
-    otherDatesSet.add(advance.occurredOn)
-    let list = otherAdvancesByDate.get(advance.occurredOn)
-    if (!list) {
-      list = []
-      otherAdvancesByDate.set(advance.occurredOn, list)
-    }
-    list.push(advance)
-  }
-
   const otherUnsettledByWorkerId = new Map<string, WorkerUnsettledDay[]>()
-  const sortedOtherDates = [...otherDatesSet].sort((a, b) => b.localeCompare(a))
 
-  for (const otherDate of sortedOtherDates) {
-    const breakdown = computeWorkerDayBreakdown(
-      staff,
-      otherJobsByDate.get(otherDate) ?? [],
-      otherAssignmentsByDate.get(otherDate) ?? [],
-      otherAdvancesByDate.get(otherDate) ?? []
-    )
-    for (const row of breakdown) {
-      if (!workerHasUnsettledBalance(row)) continue
-      let list = otherUnsettledByWorkerId.get(row.worker.id)
-      if (!list) {
-        list = []
-        otherUnsettledByWorkerId.set(row.worker.id, list)
+  for (const worker of staff) {
+    const period = workerPeriods.get(worker.id) ?? defaultPeriod
+    const currentBounds = settlementPeriodBounds(period, date)
+
+    // Group outside activity by that worker's settlement period key (period start).
+    const buckets = new Map<
+      string,
+      {
+        from: string
+        to: string
+        jobs: typeof otherJobs
+        advances: typeof otherUnsettledAdvances
       }
-      list.push({
-        date: otherDate,
+    >()
+
+    for (const job of otherJobs) {
+      const jobDate = toKigaliDate(job.startedAt)
+      const bounds = settlementPeriodBounds(period, jobDate)
+      if (bounds.from === currentBounds.from) continue
+      const key = bounds.from
+      let bucket = buckets.get(key)
+      if (!bucket) {
+        bucket = { from: bounds.from, to: bounds.to, jobs: [], advances: [] }
+        buckets.set(key, bucket)
+      }
+      bucket.jobs.push(job)
+    }
+
+    for (const advance of otherUnsettledAdvances) {
+      if (advance.workerId !== worker.id) continue
+      const bounds = settlementPeriodBounds(period, advance.occurredOn)
+      if (bounds.from === currentBounds.from) continue
+      const key = bounds.from
+      let bucket = buckets.get(key)
+      if (!bucket) {
+        bucket = { from: bounds.from, to: bounds.to, jobs: [], advances: [] }
+        buckets.set(key, bucket)
+      }
+      bucket.advances.push(advance)
+    }
+
+    const unsettled: WorkerUnsettledDay[] = []
+    const sortedKeys = [...buckets.keys()].sort((a, b) => b.localeCompare(a))
+    for (const key of sortedKeys) {
+      const bucket = buckets.get(key)!
+      const jobIds = new Set(bucket.jobs.map((job) => job.id))
+      const assignmentsForBucket = otherAssignments.filter((assignment) =>
+        jobIds.has(assignment.washJobId)
+      )
+      const [row] = computeWorkerDayBreakdown(
+        [worker],
+        bucket.jobs,
+        assignmentsForBucket,
+        bucket.advances,
+        creditPolicy
+      )
+      if (!row || !workerHasUnsettledBalance(row)) continue
+      unsettled.push({
+        date: bucket.from,
+        to: bucket.to === bucket.from ? undefined : bucket.to,
         cars: row.cars,
         earned: row.earned,
         remittanceOwed: row.remittanceOwed,
+        deferredCreditCut: row.deferredCreditCut,
         advances: row.advances,
         counterPayDue: row.counterPayDue,
         net: row.net,
       })
     }
+    otherUnsettledByWorkerId.set(worker.id, unsettled)
   }
 
-  const dayRows = computeWorkerDayBreakdown(
-    staff,
-    dayJobs,
-    dayAssignments,
-    dayAdvances
-  )
+  const rows = staff.map((worker) => {
+    const period = workerPeriods.get(worker.id) ?? defaultPeriod
+    const bounds = settlementPeriodBounds(period, date)
+    const jobsForWorkerPeriod = periodJobs.filter((job) => {
+      const jobDate = toKigaliDate(job.startedAt)
+      return jobDate >= bounds.from && jobDate <= bounds.to
+    })
+    const jobIds = new Set(jobsForWorkerPeriod.map((job) => job.id))
+    const assignmentsForPeriod = periodAssignments.filter((assignment) =>
+      jobIds.has(assignment.washJobId)
+    )
+    const advancesForPeriod = periodAdvances.filter(
+      (advance) =>
+        advance.occurredOn >= bounds.from && advance.occurredOn <= bounds.to
+    )
+    const [row] = computeWorkerDayBreakdown(
+      [worker],
+      jobsForWorkerPeriod,
+      assignmentsForPeriod,
+      advancesForPeriod,
+      creditPolicy
+    )
+
+    return {
+      worker,
+      cars: row?.cars ?? 0,
+      earned: row?.earned ?? 0,
+      remittanceOwed: row?.remittanceOwed ?? 0,
+      deferredCreditCut: row?.deferredCreditCut ?? 0,
+      advances: row?.advances ?? 0,
+      counterPayDue: row?.counterPayDue ?? 0,
+      net: row?.net ?? 0,
+      pendingAssignments: row?.pendingAssignments ?? 0,
+      settlementPeriod: period,
+      periodFrom: bounds.from,
+      periodTo: bounds.to,
+      otherUnsettledDays: otherUnsettledByWorkerId.get(worker.id) ?? [],
+    }
+  })
 
   return {
     date,
-    rows: dayRows.map((row) => ({
-      ...row,
-      otherUnsettledDays: otherUnsettledByWorkerId.get(row.worker.id) ?? [],
-    })),
+    settlementPeriod: defaultPeriod,
+    creditWashPolicy: creditPolicy,
+    periodFrom: widestFrom,
+    periodTo: widestTo,
+    rows,
   }
 }
 
@@ -864,6 +886,7 @@ export async function getDailyReport(
       db
         .select({
           id: washJobs.id,
+          plate: washJobs.plate,
           chargedAmount: washJobs.chargedAmount,
           ownerExpectedCut: washJobs.ownerExpectedCut,
           settlementMode: washJobs.settlementMode,
@@ -874,6 +897,9 @@ export async function getDailyReport(
           serviceType: washJobs.serviceType,
           simonize: washJobs.simonize,
           simonizePrice: washJobs.simonizePrice,
+          customerName: washJobs.customerName,
+          customerPhone: washJobs.customerPhone,
+          notes: washJobs.notes,
           startedAt: washJobs.startedAt,
         })
         .from(washJobs)
@@ -937,10 +963,14 @@ export async function getDailyReport(
         : Promise.resolve(null),
     ])
 
+  const creditPolicy =
+    (carWash?.creditWashPolicy as CreditWashPolicy | undefined) ??
+    "EXCLUDE_UNTIL_PAID"
   const { totals, categories, services } = computeReportTotals(
     jobs,
     assignments,
-    periodExpenses
+    periodExpenses,
+    creditPolicy
   )
   const dailyCars = computeDailyCarsSeries(trendJobs ?? jobs, chartFrom, to)
   const hourlyCars = isSingleDay ? computeHourlyCarsSeries(jobs) : []
@@ -950,7 +980,8 @@ export async function getDailyReport(
         staff,
         jobs,
         assignments,
-        periodExpenses.filter((expense) => expense.type === "ADVANCE")
+        periodExpenses.filter((expense) => expense.type === "ADVANCE"),
+        creditPolicy
       )
     : []
 
@@ -1002,7 +1033,8 @@ export async function getDailyReport(
       staff,
       jobsByDate.get(pendingDate) ?? [],
       assignmentsByDate.get(pendingDate) ?? [],
-      advancesByDate.get(pendingDate) ?? []
+      advancesByDate.get(pendingDate) ?? [],
+      creditPolicy
     )
     const dayPending = breakdown
       .filter((row) => row.remittanceOwed > 0 || row.net < 0)
@@ -1020,6 +1052,25 @@ export async function getDailyReport(
     pendingSettlements.push(...dayPending)
   }
 
+  const outstandingCredit = jobs
+    .filter(
+      (job) =>
+        job.status !== "VOIDED" &&
+        job.paymentStatus === "CREDIT" &&
+        !isWashRemitted(job)
+    )
+    .map((job) => ({
+      id: job.id,
+      plate: job.plate,
+      chargedAmount: job.chargedAmount,
+      ownerExpectedCut: job.ownerExpectedCut,
+      customerName: job.customerName ?? "",
+      customerPhone: job.customerPhone ?? "",
+      notes: job.notes ?? "",
+      startedAt: job.startedAt,
+    }))
+    .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
+
   return {
     carWash,
     from,
@@ -1035,5 +1086,6 @@ export async function getDailyReport(
     hourlyCars,
     workerBreakdown,
     pendingSettlements,
+    outstandingCredit,
   }
 }

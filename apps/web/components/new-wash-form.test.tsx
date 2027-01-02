@@ -87,6 +87,13 @@ async function waitForPlateLookup() {
   })
 }
 
+async function selectVehicleType(
+  user: ReturnType<typeof userEvent.setup>,
+  name: RegExp | string = /Small Car/
+) {
+  await user.click(screen.getByRole("radio", { name }))
+}
+
 describe("NewWashForm", () => {
   it("starts a wash without waiting on a dashboard-wide revalidation", async () => {
     const user = userEvent.setup()
@@ -108,6 +115,7 @@ describe("NewWashForm", () => {
 
     await user.type(screen.getByPlaceholderText("RAA 123 A"), "QA4TEST")
     await waitForPlateLookup()
+    await selectVehicleType(user)
     await user.click(screen.getByRole("button", { name: /Aline Uwase/ }))
     await user.click(screen.getByRole("button", { name: /Start Wash/ }))
 
@@ -118,7 +126,7 @@ describe("NewWashForm", () => {
     expect(toastSuccess).toHaveBeenCalledWith(
       "QA4TEST added to queue",
       expect.objectContaining({
-        description: "Open Queue to mark it done or record payment.",
+        description: "Open Queue to mark it done and record payment.",
       })
     )
   })
@@ -142,6 +150,7 @@ describe("NewWashForm", () => {
 
     await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAB100A")
     await waitForPlateLookup()
+    await selectVehicleType(user)
     expect(
       screen.getByRole("button", { name: /Start Wash · 4,000 RWF/ })
     ).toBeTruthy()
@@ -186,6 +195,7 @@ describe("NewWashForm", () => {
 
     await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAC200B")
     await waitForPlateLookup()
+    await selectVehicleType(user)
     await user.click(screen.getByRole("switch", { name: /Add Simonize/ }))
 
     expect(
@@ -229,6 +239,7 @@ describe("NewWashForm", () => {
 
     await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAD300C")
     await waitForPlateLookup()
+    await selectVehicleType(user)
     await user.click(screen.getByRole("switch", { name: /Add Simonize/ }))
     expect(
       screen.getByRole("button", { name: /Start Wash · 5,000 RWF/ })
@@ -381,6 +392,7 @@ describe("NewWashForm", () => {
 
     await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAF500E")
     await waitForPlateLookup()
+    await selectVehicleType(user)
     await user.click(screen.getByRole("button", { name: /Customize/ }))
 
     const charged = screen.getByLabelText("Charged amount (RWF)")
@@ -611,11 +623,12 @@ describe("NewWashForm", () => {
 
     await user.type(screen.getByPlaceholderText("RAA 123 A"), "RAI800H")
     await waitForPlateLookup()
-    expect(screen.getByText(/Owner's cut/)).toBeTruthy()
+    await selectVehicleType(user)
+    expect(screen.getByText(/Washer pays owner/)).toBeTruthy()
 
     await user.click(screen.getByRole("button", { name: /Customize/ }))
     const dialog = screen.getByRole("dialog", { name: "Customize pricing" })
-    expect(within(dialog).getByText("Owner's cut")).toBeTruthy()
+    expect(within(dialog).getByText("Washer pays owner")).toBeTruthy()
     expect(
       within(dialog).getByText("Set in Company settings for all washes")
     ).toBeTruthy()

@@ -1,6 +1,6 @@
 "use server"
 
-import { and, eq } from "drizzle-orm"
+import { and, eq, gte } from "drizzle-orm"
 import { z } from "zod"
 
 import { db } from "@/db"
@@ -8,6 +8,7 @@ import { expenses, workers } from "@/db/schema"
 import { fail, ok } from "@/lib/action-result"
 import { EXPENSE_TYPES } from "@/lib/constants"
 import { kigaliToday } from "@/lib/dates"
+import { claimIdempotencyKey } from "@/lib/idempotency"
 import { createId } from "@/lib/ids"
 import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireCarWashSession } from "@/lib/session"
@@ -22,6 +23,7 @@ const expenseSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
+  idempotencyKey: z.string().trim().min(8).max(80).optional(),
 })
 
 export async function createExpense(input: unknown) {
@@ -35,6 +37,21 @@ export async function createExpense(input: unknown) {
 
   if (parsed.data.type === "ADVANCE" && !parsed.data.workerId) {
     return fail("Choose the worker who received this advance.")
+  }
+
+  const occurredOn = parsed.data.occurredOn ?? kigaliToday()
+  const idempotencyKey =
+    parsed.data.idempotencyKey ??
+    (parsed.data.type === "ADVANCE" && parsed.data.workerId
+      ? `expense:${carWashId}:${parsed.data.type}:${parsed.data.workerId}:${parsed.data.amount}:${occurredOn}`
+      : undefined)
+
+  const claim = claimIdempotencyKey(
+    idempotencyKey ? `${carWashId}:${idempotencyKey}` : undefined
+  )
+  if (claim.duplicate) {
+    revalidateDashboard()
+    return ok(undefined)
   }
 
   if (parsed.data.workerId) {
@@ -51,6 +68,29 @@ export async function createExpense(input: unknown) {
     if (!worker) return fail("Worker not found.")
   }
 
+  // DB-level guard: identical advance within 30s (covers multi-instance races).
+  if (parsed.data.type === "ADVANCE" && parsed.data.workerId) {
+    const since = new Date(Date.now() - 30_000)
+    const [recent] = await db
+      .select({ id: expenses.id })
+      .from(expenses)
+      .where(
+        and(
+          eq(expenses.carWashId, carWashId),
+          eq(expenses.type, "ADVANCE"),
+          eq(expenses.workerId, parsed.data.workerId),
+          eq(expenses.amount, parsed.data.amount),
+          eq(expenses.occurredOn, occurredOn),
+          gte(expenses.createdAt, since)
+        )
+      )
+      .limit(1)
+    if (recent) {
+      revalidateDashboard()
+      return ok(undefined)
+    }
+  }
+
   await db.insert(expenses).values({
     id: createId(),
     carWashId,
@@ -59,7 +99,7 @@ export async function createExpense(input: unknown) {
     amount: parsed.data.amount,
     workerId: parsed.data.workerId,
     note: parsed.data.note,
-    occurredOn: parsed.data.occurredOn ?? kigaliToday(),
+    occurredOn,
     createdByUserId: user.id,
   })
 

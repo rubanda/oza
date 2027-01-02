@@ -13,7 +13,7 @@ export function UserAvatar({
 
   if (image) {
     return (
-      // Profile photos are stored as data URLs on the user record.
+      // Profile photos are hosted URLs, with legacy data URLs still displayable.
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={image}

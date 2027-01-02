@@ -41,6 +41,9 @@ const createWashSchema = z.object({
   ownerExpectedCut: z.number().int().min(0),
   settlementMode: z.enum(SETTLEMENT_MODES).optional(),
   paymentStatus: z.enum(PAYMENT_STATUSES).default("UNPAID"),
+  customerName: z.string().trim().max(80).default(""),
+  customerPhone: z.string().trim().max(30).default(""),
+  notes: z.string().trim().max(200).default(""),
   workerShares: z
     .array(
       z.object({
@@ -183,6 +186,9 @@ export async function createWashJob(input: unknown) {
       settlementMode: carWash.defaultSettlementMode,
       status: "IN_PROGRESS",
       paymentStatus: parsed.data.paymentStatus,
+      customerName: parsed.data.customerName,
+      customerPhone: parsed.data.customerPhone,
+      notes: parsed.data.notes,
       createdByUserId: user.id,
     })
 
@@ -256,6 +262,9 @@ export async function updatePaymentStatus(input: unknown) {
     .object({
       washJobId: z.string().min(1),
       paymentStatus: z.enum(PAYMENT_STATUSES),
+      customerName: z.string().trim().max(80).optional(),
+      customerPhone: z.string().trim().max(30).optional(),
+      notes: z.string().trim().max(200).optional(),
     })
     .safeParse(input)
 
@@ -293,6 +302,15 @@ export async function updatePaymentStatus(input: unknown) {
   }
 
   const now = new Date()
+  const customerPatch = {
+    ...(parsed.data.customerName !== undefined
+      ? { customerName: parsed.data.customerName }
+      : {}),
+    ...(parsed.data.customerPhone !== undefined
+      ? { customerPhone: parsed.data.customerPhone }
+      : {}),
+    ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
+  }
   await db
     .update(washJobs)
     .set(
@@ -300,6 +318,7 @@ export async function updatePaymentStatus(input: unknown) {
         ? {
             remittedAt: job.remittedAt ?? now,
             updatedAt: now,
+            ...customerPatch,
           }
         : {
             paymentStatus: parsed.data.paymentStatus,
@@ -308,6 +327,7 @@ export async function updatePaymentStatus(input: unknown) {
                 ? (job.remittedAt ?? now)
                 : job.remittedAt,
             updatedAt: now,
+            ...customerPatch,
           }
     )
     .where(and(eq(washJobs.id, job.id), eq(washJobs.carWashId, carWashId)))

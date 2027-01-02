@@ -13,7 +13,9 @@ import {
 import {
   COMMISSION_TYPES,
   CONFIGURABLE_PAYMENT_METHODS,
+  CREDIT_WASH_POLICIES,
   SETTLEMENT_MODES,
+  SETTLEMENT_PERIODS,
 } from "@/lib/constants"
 import { serializeEnabledPaymentMethods } from "@/lib/payment-methods"
 import { createId } from "@/lib/ids"
@@ -31,6 +33,8 @@ const carWashSchema = z.object({
   name: z.string().trim().min(2).max(80),
   location: z.string().trim().max(120),
   defaultSettlementMode: z.enum(SETTLEMENT_MODES),
+  settlementPeriod: z.enum(SETTLEMENT_PERIODS),
+  creditWashPolicy: z.enum(CREDIT_WASH_POLICIES),
   showReceiptGrossAndPayouts: z.boolean().optional(),
 })
 
@@ -86,6 +90,7 @@ const workerSchema = z.object({
   phone: z.string().trim().max(30),
   commissionType: z.enum(COMMISSION_TYPES),
   commissionValue: z.number().int().min(0),
+  settlementPeriod: z.enum(SETTLEMENT_PERIODS).nullable().optional(),
   isActive: z.boolean(),
 })
 
@@ -106,11 +111,13 @@ export async function updateCarWash(input: unknown) {
       name: parsed.data.name,
       location: parsed.data.location,
       defaultSettlementMode: parsed.data.defaultSettlementMode,
+      settlementPeriod: parsed.data.settlementPeriod,
+      creditWashPolicy: parsed.data.creditWashPolicy,
       ...(parsed.data.showReceiptGrossAndPayouts !== undefined
         ? {
-            showReceiptGrossAndPayouts:
-              parsed.data.showReceiptGrossAndPayouts,
-          }
+          showReceiptGrossAndPayouts:
+            parsed.data.showReceiptGrossAndPayouts,
+        }
         : {}),
       updatedAt: new Date(),
     })
@@ -301,47 +308,47 @@ export async function quickCreateVehicleCategory(input: unknown) {
 
   const [saved] = existing
     ? await db
-        .update(vehicleCategories)
-        .set({
-          name: parsed.data.name,
-          sizeCategory: parsed.data.sizeCategory,
-          basePrice: tierPricing.basePrice,
-          ownerCutAmount: tierPricing.ownerCutAmount,
-          workerDefaultShare: tierPricing.workerDefaultShare,
-          cleaningPrice: tierPricing.cleaningPrice,
-          cleaningOwnerCut: tierPricing.cleaningOwnerCut,
-          cleaningWorkerShare: tierPricing.cleaningWorkerShare,
-          allowsSimonize,
-          isActive: true,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(vehicleCategories.id, existing.id),
-            eq(vehicleCategories.carWashId, carWashId)
-          )
+      .update(vehicleCategories)
+      .set({
+        name: parsed.data.name,
+        sizeCategory: parsed.data.sizeCategory,
+        basePrice: tierPricing.basePrice,
+        ownerCutAmount: tierPricing.ownerCutAmount,
+        workerDefaultShare: tierPricing.workerDefaultShare,
+        cleaningPrice: tierPricing.cleaningPrice,
+        cleaningOwnerCut: tierPricing.cleaningOwnerCut,
+        cleaningWorkerShare: tierPricing.cleaningWorkerShare,
+        allowsSimonize,
+        isActive: true,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(vehicleCategories.id, existing.id),
+          eq(vehicleCategories.carWashId, carWashId)
         )
-        .returning()
+      )
+      .returning()
     : await db
-        .insert(vehicleCategories)
-        .values({
-          id: createId(),
-          carWashId,
-          name: parsed.data.name,
-          make: "",
-          model: "",
-          sizeCategory: parsed.data.sizeCategory,
-          typicalCapacityOrBody: "",
-          vehicleType: "",
-          basePrice: tierPricing.basePrice,
-          ownerCutAmount: tierPricing.ownerCutAmount,
-          workerDefaultShare: tierPricing.workerDefaultShare,
-          cleaningPrice: tierPricing.cleaningPrice,
-          cleaningOwnerCut: tierPricing.cleaningOwnerCut,
-          cleaningWorkerShare: tierPricing.cleaningWorkerShare,
-          allowsSimonize,
-        })
-        .returning()
+      .insert(vehicleCategories)
+      .values({
+        id: createId(),
+        carWashId,
+        name: parsed.data.name,
+        make: "",
+        model: "",
+        sizeCategory: parsed.data.sizeCategory,
+        typicalCapacityOrBody: "",
+        vehicleType: "",
+        basePrice: tierPricing.basePrice,
+        ownerCutAmount: tierPricing.ownerCutAmount,
+        workerDefaultShare: tierPricing.workerDefaultShare,
+        cleaningPrice: tierPricing.cleaningPrice,
+        cleaningOwnerCut: tierPricing.cleaningOwnerCut,
+        cleaningWorkerShare: tierPricing.cleaningWorkerShare,
+        allowsSimonize,
+      })
+      .returning()
 
   if (!saved) {
     return fail("Could not add vehicle. Try again.")
@@ -456,6 +463,11 @@ export async function saveWorker(input: unknown) {
   const commissionValue =
     parsed.data.commissionType === "DEFAULT" ? 0 : parsed.data.commissionValue
 
+  const settlementPeriod =
+    parsed.data.settlementPeriod === undefined
+      ? undefined
+      : parsed.data.settlementPeriod
+
   if (parsed.data.id) {
     const updated = await db
       .update(workers)
@@ -464,6 +476,7 @@ export async function saveWorker(input: unknown) {
         phone: parsed.data.phone,
         commissionType: parsed.data.commissionType,
         commissionValue,
+        ...(settlementPeriod !== undefined ? { settlementPeriod } : {}),
         isActive: parsed.data.isActive,
         updatedAt: new Date(),
       })
@@ -481,6 +494,7 @@ export async function saveWorker(input: unknown) {
       phone: parsed.data.phone,
       commissionType: parsed.data.commissionType,
       commissionValue,
+      settlementPeriod: settlementPeriod ?? null,
       isActive: parsed.data.isActive,
     })
   }

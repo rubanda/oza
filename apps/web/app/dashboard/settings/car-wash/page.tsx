@@ -18,7 +18,7 @@ export default async function SettingsCarWashPage() {
       <PageHeader
         label="Company"
         title="Car wash"
-        description="Name, location, settlement mode, and receipt details for this car wash."
+        description="Name, location, who collects payment, settlement period, and credit rules."
       />
       <SettingsCarWashForm carWash={data.carWash} isOwner={isOwner} />
     </div>

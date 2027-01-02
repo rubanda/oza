@@ -114,6 +114,7 @@ function normalizeCategory(category: Category): NormalizedCategory {
 type Worker = {
   id: string
   name: string
+  phone?: string
   commissionType: "DEFAULT" | "PERCENT" | "FIXED"
   commissionValue: number
   activeJobs: number
@@ -160,39 +161,24 @@ export function NewWashForm({
     return [...normalized, ...extras]
   }, [rawCategories, createdCategories])
   const paymentOptions = washPaymentOptions(enabledPaymentMethods)
-  const defaultCategory = categories[0]
-  const defaultPricing = defaultCategory
-    ? computeWashServicePricing({
-      category: defaultCategory,
-      serviceType: "WASH",
-      simonize: false,
-      simonizePricing,
-    })
-    : {
-      chargedAmount: 0,
-      ownerExpectedCut: 0,
-      workerDefaultShare: 0,
-      appliedSimonize: false,
-      appliedSimonizePrice: 0,
-    }
 
   const [plate, setPlate] = useState("")
   const [hits, setHits] = useState<VehicleHit[]>([])
   const [visitCount, setVisitCount] = useState<number | null>(null)
-  const [categoryId, setCategoryId] = useState(defaultCategory?.id ?? "")
+  const [categoryId, setCategoryId] = useState("")
   const [serviceType, setServiceType] = useState<WashServiceType>("WASH")
   const [simonize, setSimonize] = useState(false)
-  const [chargedAmount, setChargedAmount] = useState(
-    defaultPricing.chargedAmount
-  )
-  const [ownerExpectedCut, setOwnerExpectedCut] = useState(
-    defaultPricing.ownerExpectedCut
-  )
+  const [chargedAmount, setChargedAmount] = useState(0)
+  const [ownerExpectedCut, setOwnerExpectedCut] = useState(0)
   const [customWorkerShare, setCustomWorkerShare] = useState<number | null>(
     null
   )
   const [selectedWorkerIds, setSelectedWorkerIds] = useState<string[]>([])
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>("UNPAID")
+  const [customerOpen, setCustomerOpen] = useState(false)
+  const [customerName, setCustomerName] = useState("")
+  const [customerPhone, setCustomerPhone] = useState("")
+  const [customerNote, setCustomerNote] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
@@ -209,19 +195,26 @@ export function NewWashForm({
   const [quickCreatePending, setQuickCreatePending] = useState(false)
   const [quickCreateError, setQuickCreateError] = useState<string | null>(null)
   const [workerQuery, setWorkerQuery] = useState("")
-  const [draftCharged, setDraftCharged] = useState(
-    String(defaultPricing.chargedAmount)
-  )
-  const [draftWorkerShare, setDraftWorkerShare] = useState(
-    String(defaultPricing.workerDefaultShare)
-  )
+  const [draftCharged, setDraftCharged] = useState("0")
+  const [draftWorkerShare, setDraftWorkerShare] = useState("0")
 
-  const category =
-    categories.find((item) => item.id === categoryId) ?? defaultCategory
+  const category = categories.find((item) => item.id === categoryId)
   const plateReady = normalizePlate(plate).length >= 3
   const allowsSimonize = Boolean(category?.allowsSimonize)
   const effectiveSimonize = Boolean(simonize && allowsSimonize)
   const applyVehicleRef = useRef<(hit: VehicleHit) => void>(() => undefined)
+  const duplicateWorkerNames = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const worker of workers) {
+      const key = worker.name.trim().toLowerCase()
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    return new Set(
+      [...counts.entries()]
+        .filter(([, count]) => count > 1)
+        .map(([name]) => name)
+    )
+  }, [workers])
 
   useEffect(() => {
     const query = normalizePlate(plate)
@@ -564,10 +557,15 @@ export function NewWashForm({
   }
 
   async function onSubmit() {
+    if (!categoryId) {
+      setError("Select a vehicle type.")
+      return
+    }
     if (workerShareInvalid) {
       setError("Worker share cannot be higher than the charged amount.")
       return
     }
+    if (pending) return
     setPending(true)
     setError(null)
     setSuccess(null)
@@ -581,6 +579,9 @@ export function NewWashForm({
       ownerExpectedCut: effectiveOwnerCut,
       settlementMode: defaultSettlementMode,
       paymentStatus,
+      customerName: customerName.trim(),
+      customerPhone: customerPhone.trim(),
+      notes: customerNote.trim(),
       workerShares: selectedWorkerIds.map((workerId) => ({
         workerId,
         shareAmount:
@@ -589,17 +590,26 @@ export function NewWashForm({
       })),
     })
 
-    setPending(false)
     if (!result.ok) {
+      setPending(false)
       setError(result.error)
       toast.error(result.error)
       return
     }
 
     const plateLabel = formatPlate(result.data.plate)
+    const paymentRecorded =
+      paymentStatus === "CASH" ||
+      paymentStatus === "MOMO" ||
+      paymentStatus === "AIRTEL_MONEY"
+    const followUp = paymentRecorded
+      ? "Open Queue when the wash is done."
+      : paymentStatus === "CREDIT"
+        ? "Open Queue to track this credit wash."
+        : "Open Queue to mark it done and record payment."
     setSuccess(`${plateLabel} is in the queue.`)
     toast.success(`${plateLabel} added to queue`, {
-      description: "Open Queue to mark it done or record payment.",
+      description: followUp,
       action: {
         label: "Queue",
         onClick: () => router.push("/dashboard/queue"),
@@ -610,7 +620,18 @@ export function NewWashForm({
     setVisitCount(null)
     setSelectedWorkerIds([])
     setPaymentStatus("UNPAID")
-    if (defaultCategory) applyPricingFromSelection(defaultCategory, "WASH", false)
+    setCustomerOpen(false)
+    setCustomerName("")
+    setCustomerPhone("")
+    setCustomerNote("")
+    setCategoryId("")
+    setChargedAmount(0)
+    setOwnerExpectedCut(0)
+    setCustomWorkerShare(null)
+    setDraftCharged("0")
+    setDraftWorkerShare("0")
+    setServiceType("WASH")
+    setSimonize(false)
     setSheet(null)
     setCategoryQuery("")
     setCategorySizeFilter("ALL")
@@ -618,17 +639,20 @@ export function NewWashForm({
     window.scrollTo({ top: 0, behavior: "smooth" })
     router.refresh()
     router.prefetch("/dashboard/queue")
+    setPending(false)
   }
 
   const startHint = lookingUpPlate
     ? "Looking up plate…"
     : !plateReady
       ? "Enter a plate number to continue"
-      : workerShareInvalid
-        ? "Worker share cannot be higher than the charged amount"
-        : selectedWorkerIds.length === 0
-          ? "Select a worker to continue"
-          : null
+      : !categoryId
+        ? "Select a vehicle type to continue"
+        : workerShareInvalid
+          ? "Worker share cannot be higher than the charged amount"
+          : selectedWorkerIds.length === 0
+            ? "Select a worker to continue"
+            : null
 
   const popularSheetCategories = visibleSheetCategories.filter(
     (item) => item.uses > 0
@@ -665,7 +689,7 @@ export function NewWashForm({
         <div className="bg-card px-3 py-3 dark:bg-secondary">
           <p className="font-medium">{success}</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Open Queue to mark it done and record payment.
+            Open Queue when you are ready to finish the wash.
           </p>
         </div>
       ) : null}
@@ -976,6 +1000,16 @@ export function NewWashForm({
               <div className="flex flex-wrap gap-2">
                 {quickWorkers.map((worker) => {
                   const selected = selectedWorkerIds.includes(worker.id)
+                  const duplicate = duplicateWorkerNames.has(
+                    worker.name.trim().toLowerCase()
+                  )
+                  const phone = worker.phone?.trim() ?? ""
+                  const detail =
+                    duplicate && phone
+                      ? phone
+                      : duplicate
+                        ? worker.id.slice(-4)
+                        : null
                   return (
                     <button
                       key={worker.id}
@@ -983,16 +1017,30 @@ export function NewWashForm({
                       aria-pressed={selected}
                       onClick={() => toggleWorker(worker.id)}
                       className={cn(
-                        "inline-flex min-h-12 items-center gap-2 px-3 text-sm font-medium",
+                        "inline-flex min-h-12 max-w-full items-center gap-2 px-3 text-sm font-medium",
                         selected
                           ? "bg-primary text-primary-foreground"
                           : "bg-card text-foreground dark:bg-secondary"
                       )}
                     >
                       {selected ? (
-                        <Check className="size-4" aria-hidden="true" />
+                        <Check className="size-4 shrink-0" aria-hidden="true" />
                       ) : null}
-                      {worker.name}
+                      <span className="min-w-0 truncate">
+                        {worker.name}
+                        {detail ? (
+                          <span
+                            className={cn(
+                              "ml-1 font-normal",
+                              selected
+                                ? "text-primary-foreground/80"
+                                : "text-muted-foreground"
+                            )}
+                          >
+                            ({detail})
+                          </span>
+                        ) : null}
+                      </span>
                     </button>
                   )
                 })}
@@ -1047,6 +1095,60 @@ export function NewWashForm({
                 <ChevronRight className="size-4" aria-hidden="true" />
               </span>
             </button>
+            <button
+              type="button"
+              onClick={() => setCustomerOpen((open) => !open)}
+              className="flex min-h-12 w-full items-center justify-between gap-3 border-t border-border px-3 text-left"
+            >
+              <span className="text-sm font-medium">
+                Customer details
+                {customerName || customerPhone || customerNote
+                  ? " · added"
+                  : " · optional"}
+              </span>
+              <ChevronRight
+                className={cn(
+                  "size-4 text-muted-foreground transition-transform",
+                  customerOpen ? "rotate-90" : ""
+                )}
+                aria-hidden="true"
+              />
+            </button>
+            {customerOpen ? (
+              <div className="grid gap-3 border-t border-border px-3 py-3">
+                <div className="grid gap-2">
+                  <Label htmlFor="customerName">Name</Label>
+                  <Input
+                    id="customerName"
+                    value={customerName}
+                    onChange={(event) => setCustomerName(event.target.value)}
+                    placeholder="Who brought the car"
+                    maxLength={80}
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="customerPhone">Phone</Label>
+                  <Input
+                    id="customerPhone"
+                    value={customerPhone}
+                    onChange={(event) => setCustomerPhone(event.target.value)}
+                    placeholder="07…"
+                    inputMode="tel"
+                    maxLength={30}
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="customerNote">Note</Label>
+                  <Input
+                    id="customerNote"
+                    value={customerNote}
+                    onChange={(event) => setCustomerNote(event.target.value)}
+                    placeholder="Useful for credit washes"
+                    maxLength={200}
+                  />
+                </div>
+              </div>
+            ) : null}
           </section>
         </div>
       ) : null}
@@ -1405,6 +1507,9 @@ export function NewWashForm({
                 type="button"
                 onClick={() => {
                   setPaymentStatus(option.value)
+                  if (option.value === "CREDIT") {
+                    setCustomerOpen(true)
+                  }
                   setSheet(null)
                 }}
                 className={cn(
@@ -1502,6 +1607,16 @@ function WorkerGroup({
 }) {
   if (workers.length === 0) return null
 
+  const duplicateNames = new Set<string>()
+  const nameCounts = new Map<string, number>()
+  for (const worker of workers) {
+    const key = worker.name.trim().toLowerCase()
+    nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1)
+  }
+  for (const [name, count] of nameCounts) {
+    if (count > 1) duplicateNames.add(name)
+  }
+
   return (
     <div className="grid gap-2">
       {label ? (
@@ -1512,6 +1627,14 @@ function WorkerGroup({
       <div className="overflow-hidden bg-card dark:bg-secondary">
         {workers.map((worker, index) => {
           const selected = selectedWorkerIds.includes(worker.id)
+          const duplicate = duplicateNames.has(worker.name.trim().toLowerCase())
+          const phone = worker.phone?.trim() ?? ""
+          const detail =
+            duplicate && phone
+              ? phone
+              : duplicate
+                ? `#${worker.id.slice(-4)}`
+                : null
           return (
             <button
               key={worker.id}
@@ -1522,8 +1645,15 @@ function WorkerGroup({
                 index > 0 ? "border-t border-border" : ""
               )}
             >
-              <span className="font-medium">{worker.name}</span>
-              <span className="flex items-center gap-3">
+              <span className="min-w-0">
+                <span className="block truncate font-medium">{worker.name}</span>
+                {detail ? (
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {detail}
+                  </span>
+                ) : null}
+              </span>
+              <span className="flex shrink-0 items-center gap-3">
                 <span className="text-sm text-muted-foreground">
                   {worker.activeJobs === 0
                     ? "Free"

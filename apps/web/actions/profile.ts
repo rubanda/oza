@@ -5,14 +5,15 @@ import { z } from "zod"
 
 import { fail, ok } from "@/lib/action-result"
 import { auth } from "@/lib/auth"
+import {
+  deleteProfilePhoto as deleteCloudinaryProfilePhoto,
+  uploadProfilePhoto as uploadCloudinaryProfilePhoto,
+} from "@/lib/cloudinary"
+import { assertProfilePhotoBytes } from "@/lib/image-upload"
 import { revalidateDashboard } from "@/lib/revalidate-dashboard"
 import { requireCarWashSession } from "@/lib/session"
 
 const nameSchema = z.string().trim().min(2).max(80)
-const photoSchema = z
-  .string()
-  .max(180_000)
-  .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/)
 
 const passwordSchema = z.object({
   currentPassword: z.string().min(1),
@@ -46,6 +47,34 @@ function authErrorMessage(error: unknown, fallback: string) {
   return fallback
 }
 
+function uploadErrorMessage(error: unknown) {
+  if (
+    error instanceof Error &&
+    error.message === "CLOUDINARY_URL is not set."
+  ) {
+    return "Photo storage is not configured."
+  }
+  if (error instanceof Error && error.message) {
+    return error.message
+  }
+  return "Could not save your photo."
+}
+
+async function readProfilePhoto(input: unknown) {
+  if (!(input instanceof FormData)) {
+    throw new Error("Choose a photo.")
+  }
+
+  const photo = input.get("photo")
+  if (!(photo instanceof Blob)) {
+    throw new Error("Choose a photo.")
+  }
+
+  const bytes = new Uint8Array(await photo.arrayBuffer())
+  assertProfilePhotoBytes(bytes, photo.type)
+  return { bytes: Buffer.from(bytes) }
+}
+
 export async function updateProfileName(input: unknown) {
   await requireCarWashSession()
   const parsed = nameSchema.safeParse(input)
@@ -67,33 +96,31 @@ export async function updateProfileName(input: unknown) {
 }
 
 export async function updateProfilePhoto(input: unknown) {
-  await requireCarWashSession()
-  const parsed = photoSchema.safeParse(input)
-  if (!parsed.success) {
-    return fail("Choose a smaller photo and try again.")
-  }
+  const { user } = await requireCarWashSession()
 
   try {
+    const photo = await readProfilePhoto(input)
+    const image = await uploadCloudinaryProfilePhoto(user.id, photo.bytes)
     await auth.api.updateUser({
-      body: { image: parsed.data },
+      body: { image },
       headers: await headers(),
     })
+    refreshProfile()
+    return ok({ image })
   } catch (error) {
-    return fail(authErrorMessage(error, "Could not save your photo."))
+    return fail(uploadErrorMessage(error))
   }
-
-  refreshProfile()
-  return ok(undefined)
 }
 
 export async function removeProfilePhoto() {
-  await requireCarWashSession()
+  const { user } = await requireCarWashSession()
 
   try {
     await auth.api.updateUser({
       body: { image: null },
       headers: await headers(),
     })
+    await deleteCloudinaryProfilePhoto(user.id)
   } catch (error) {
     return fail(authErrorMessage(error, "Could not remove your photo."))
   }

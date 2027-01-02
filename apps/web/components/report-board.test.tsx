@@ -79,10 +79,12 @@ function reportData(
     to?: string
   } = {}
 ) {
-  const expenseTotal = expenses.reduce(
-    (sum, expense) => sum + expense.amount,
-    0
-  )
+  const expenseTotal = expenses
+    .filter((expense) => (expense.type as string) !== "ADVANCE")
+    .reduce((sum, expense) => sum + expense.amount, 0)
+  const advanceTotal = expenses
+    .filter((expense) => (expense.type as string) === "ADVANCE")
+    .reduce((sum, expense) => sum + expense.amount, 0)
   return {
     carWashName: "Oza Pilot Kigali",
     range: range.range ?? ("today" as const),
@@ -101,6 +103,8 @@ function reportData(
       pendingRemittances: 0,
       unpaidCounter: 0,
       expenses: expenseTotal,
+      advances: advanceTotal,
+      advancesOutstanding: advanceTotal,
       gross: 0,
       workerEarnings: 0,
       ownerCut: 0,
@@ -387,7 +391,7 @@ describe("ReportBoard custom range", () => {
 })
 
 describe("ReportBoard summary, money flow, and cars chart", () => {
-  it("shows Total income, Total expense, and Net for owners", () => {
+  it("shows Owner's cut collected, Operating expense, and Net for owners", () => {
     render(
       <ReportBoard
         data={{
@@ -412,15 +416,15 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
       />
     )
 
-    expect(screen.getByText("Total income")).toBeTruthy()
+    expect(screen.getByText("Owner's cut collected")).toBeTruthy()
     expect(screen.getByText("10,000 RWF")).toBeTruthy()
-    expect(screen.getByText("Total expense")).toBeTruthy()
+    expect(screen.getByText("Operating expense")).toBeTruthy()
     expect(screen.getByText("2,500 RWF")).toBeTruthy()
     expect(screen.getByText("Net")).toBeTruthy()
     expect(screen.getByText("7,500 RWF")).toBeTruthy()
   })
 
-  it("shows Gross and Total expense without Net or Owner collected for managers", () => {
+  it("shows Gross and Operating expense without Net or Owner collected for managers", () => {
     render(
       <ReportBoard
         data={{
@@ -447,9 +451,9 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
 
     expect(screen.getByText("Gross")).toBeTruthy()
     expect(screen.getByText("20,000 RWF")).toBeTruthy()
-    expect(screen.getByText("Total expense")).toBeTruthy()
+    expect(screen.getByText("Operating expense")).toBeTruthy()
     expect(screen.getByText("2,500 RWF")).toBeTruthy()
-    expect(screen.queryByText("Total income")).toBeNull()
+    expect(screen.queryByText("Owner's cut collected")).toBeNull()
     expect(screen.queryByText("Net")).toBeNull()
     expect(screen.queryByText("Owner collected")).toBeNull()
     expect(screen.queryByText("7,500 RWF")).toBeNull()
@@ -650,9 +654,9 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
     expect(text).toContain(formatKigaliWeekdayDate(today))
     expect(text).toContain("```")
     expect(text).toMatch(/Cars\s+\|\s+3/)
-    expect(text).toMatch(/Total income\s+\|\s+9,000 RWF/)
+    expect(text).toMatch(/Owner's cut collected\s+\|\s+9,000 RWF/)
     expect(text).not.toContain("Gross")
-    expect(text).toMatch(/Total expense\s+\|\s+1,500 RWF/)
+    expect(text).toMatch(/Operating expense\s+\|\s+1,500 RWF/)
     expect(text).toMatch(/Net\s+\|\s+7,500 RWF/)
     expect(text).not.toContain("Payments")
     expect(text).not.toContain("By vehicle")
@@ -689,7 +693,7 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
     const text =
       new URL(link.getAttribute("href") ?? "").searchParams.get("text") ?? ""
     expect(text).toContain(formatKigaliWeekdayDate(yesterday))
-    expect(text).toMatch(/Total income\s+\|\s+5,000 RWF/)
+    expect(text).toMatch(/Owner's cut collected\s+\|\s+5,000 RWF/)
     expect(text).toMatch(/Net\s+\|\s+5,000 RWF/)
   })
 
@@ -723,8 +727,8 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
       new URL(link.getAttribute("href") ?? "").searchParams.get("text") ?? ""
     expect(text).toMatch(/Cars\s+\|\s+4/)
     expect(text).toMatch(/Gross\s+\|\s+20,000 RWF/)
-    expect(text).toMatch(/Total expense\s+\|\s+2,500 RWF/)
-    expect(text).not.toContain("Total income")
+    expect(text).toMatch(/Operating expense\s+\|\s+2,500 RWF/)
+    expect(text).not.toContain("Owner's cut collected")
     expect(text).not.toContain("Net")
     expect(text).not.toContain("7,500 RWF")
   })
@@ -762,7 +766,7 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
     expect(dialog.textContent).toContain("DAILY CLOSE REPORT")
     expect(dialog.textContent).toContain("Worker payouts")
     expect(dialog.textContent).toContain("−23,500 RWF")
-    expect(dialog.textContent).toContain("Total expense")
+    expect(dialog.textContent).toContain("Operating expense")
     expect(dialog.textContent).toContain("−1,000 RWF")
     expect(dialog.textContent).toContain("Net profit")
     expect(screen.getByRole("button", { name: "Download PNG" })).toBeTruthy()
@@ -802,7 +806,7 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
     }
   })
 
-  it("hides Total income and Net profit inside the Receipt sheet for managers", async () => {
+  it("hides Owner's cut collected and Net profit inside the Receipt sheet for managers", async () => {
     const user = userEvent.setup()
     render(
       <ReportBoard
@@ -834,8 +838,8 @@ describe("ReportBoard summary, money flow, and cars chart", () => {
     expect(dialog.textContent).toContain("Cars")
     expect(dialog.textContent).toContain("Gross")
     expect(dialog.textContent).toContain("Worker payouts")
-    expect(dialog.textContent).toContain("Total expense")
-    expect(dialog.textContent).not.toContain("Total income")
+    expect(dialog.textContent).toContain("Operating expense")
+    expect(dialog.textContent).not.toContain("Owner's cut collected")
     expect(dialog.textContent).not.toContain("Net profit")
     expect(dialog.textContent).not.toContain("35,500 RWF")
     expect(

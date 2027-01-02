@@ -1,6 +1,11 @@
 export const MONTHLY_PRICE_RWF = 15000
 
 export const SETTLEMENT_MODES = ["OWNER_CUT", "PAY_AT_COUNTER"] as const
+export const SETTLEMENT_PERIODS = ["DAILY", "WEEKLY", "MONTHLY"] as const
+export const CREDIT_WASH_POLICIES = [
+  "EXCLUDE_UNTIL_PAID",
+  "WORKER_RESPONSIBLE",
+] as const
 export const PAYMENT_STATUSES = [
   "UNPAID",
   "CASH",
@@ -45,8 +50,40 @@ export const COMMISSION_TYPES = ["DEFAULT", "PERCENT", "FIXED"] as const
 export const EQUIPMENT_STATUSES = ["IN_SERVICE", "OUT_OF_SERVICE"] as const
 
 export const SETTLEMENT_LABELS = {
-  OWNER_CUT: "Owner's cut",
+  OWNER_CUT: "Washer pays owner",
   PAY_AT_COUNTER: "Pay at counter",
+} as const
+
+export const SETTLEMENT_DESCRIPTIONS = {
+  OWNER_CUT:
+    "Washer collects from the customer, then remits the owner's cut (fixed or %). Common in Kigali.",
+  PAY_AT_COUNTER:
+    "Customer pays the car wash at the counter. You later pay the washer their share.",
+} as const
+
+export const SETTLEMENT_PERIOD_LABELS = {
+  DAILY: "Daily",
+  WEEKLY: "Weekly",
+  MONTHLY: "Monthly",
+} as const
+
+export const SETTLEMENT_PERIOD_DESCRIPTIONS = {
+  DAILY: "Settle each worker at the end of the day.",
+  WEEKLY: "Balance carries through the week (Mon–Sun). Settle once for the week.",
+  MONTHLY:
+    "Balance carries through the calendar month. Settle once for the month.",
+} as const
+
+export const CREDIT_WASH_POLICY_LABELS = {
+  EXCLUDE_UNTIL_PAID: "Exclude credit until customer pays",
+  WORKER_RESPONSIBLE: "Washer owes the cut on credit washes",
+} as const
+
+export const CREDIT_WASH_POLICY_DESCRIPTIONS = {
+  EXCLUDE_UNTIL_PAID:
+    "Credit and unpaid washes stay out of settlement. When the customer pays, they enter the next settlement.",
+  WORKER_RESPONSIBLE:
+    "Washer remits the owner's cut even if the customer has not paid yet (washer floats the credit).",
 } as const
 
 export const PAYMENT_LABELS = {

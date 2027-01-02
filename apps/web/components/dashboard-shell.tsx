@@ -26,7 +26,6 @@ import {
 import { cn } from "@workspace/ui/lib/utils"
 
 import { OzaLogo } from "@/components/oza-logo"
-import { SignOutButton } from "@/components/sign-out-button"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { UserAvatar } from "@/components/user-avatar"
 import { authClient } from "@/lib/auth-client"
@@ -595,7 +594,6 @@ export function DashboardShell({
               >
                 Settings
               </DashboardLink>
-              <SignOutButton />
             </div>
           </div>
         </header>
@@ -659,6 +657,23 @@ export function DashboardShell({
             <Settings className="size-5" />
             Settings
           </DashboardLink>
+          <button
+            type="button"
+            className="flex min-h-12 w-full items-center gap-3 px-3 text-left text-sm font-medium"
+            onClick={async () => {
+              setMoreOpen(false)
+              if (
+                !window.confirm("Sign out of Oza on this device?")
+              ) {
+                return
+              }
+              await authClient.signOut()
+              router.push("/login")
+              router.refresh()
+            }}
+          >
+            Sign out
+          </button>
         </div>
       ) : null}
 

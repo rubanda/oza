@@ -20,30 +20,36 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+const baseCarWash = {
+  name: "Oza Kigali",
+  location: "Kigali",
+  defaultSettlementMode: "PAY_AT_COUNTER" as const,
+  settlementPeriod: "DAILY" as const,
+  creditWashPolicy: "EXCLUDE_UNTIL_PAID" as const,
+}
+
 describe("SettingsCarWashForm", () => {
   it("keeps the selected settlement mode after saving and sends it on subsequent saves", async () => {
     const user = userEvent.setup()
     const toastSuccess = vi.spyOn(toast, "success")
     updateCarWash.mockResolvedValue({ ok: true, data: undefined })
 
-    render(
-      <SettingsCarWashForm
-        carWash={{
-          name: "Oza Kigali",
-          location: "Kigali",
-          defaultSettlementMode: "PAY_AT_COUNTER",
-        }}
-        isOwner
-      />
-    )
+    render(<SettingsCarWashForm carWash={baseCarWash} isOwner />)
 
     const select = screen.getByLabelText(
-      "Default settlement"
+      "Who collects payment"
     ) as HTMLSelectElement
     expect(select.value).toBe("PAY_AT_COUNTER")
 
     await user.selectOptions(select, "OWNER_CUT")
     expect(select.value).toBe("OWNER_CUT")
+    expect(screen.getByLabelText("Credit washes")).toBeTruthy()
+
+    await user.selectOptions(screen.getByLabelText("Settlement period"), "MONTHLY")
+    await user.selectOptions(
+      screen.getByLabelText("Credit washes"),
+      "WORKER_RESPONSIBLE"
+    )
 
     await user.click(screen.getByRole("button", { name: "Save car wash" }))
 
@@ -52,6 +58,8 @@ describe("SettingsCarWashForm", () => {
       location: "Kigali",
       defaultSettlementMode: "OWNER_CUT",
       showReceiptGrossAndPayouts: true,
+      settlementPeriod: "MONTHLY",
+      creditWashPolicy: "WORKER_RESPONSIBLE",
     })
     expect(toastSuccess).toHaveBeenCalledWith("Car wash settings saved")
     expect(select.value).toBe("OWNER_CUT")
@@ -66,26 +74,21 @@ describe("SettingsCarWashForm", () => {
       location: "Remera",
       defaultSettlementMode: "OWNER_CUT",
       showReceiptGrossAndPayouts: true,
+      settlementPeriod: "MONTHLY",
+      creditWashPolicy: "WORKER_RESPONSIBLE",
     })
     expect(select.value).toBe("OWNER_CUT")
   })
 
   it("syncs controlled fields when carWash props change", () => {
     const { rerender } = render(
-      <SettingsCarWashForm
-        carWash={{
-          name: "Oza Kigali",
-          location: "Kigali",
-          defaultSettlementMode: "PAY_AT_COUNTER",
-        }}
-        isOwner
-      />
+      <SettingsCarWashForm carWash={baseCarWash} isOwner />
     )
 
     const name = screen.getByLabelText("Name") as HTMLInputElement
     const location = screen.getByLabelText("Location") as HTMLInputElement
     const select = screen.getByLabelText(
-      "Default settlement"
+      "Who collects payment"
     ) as HTMLSelectElement
 
     rerender(
@@ -94,6 +97,8 @@ describe("SettingsCarWashForm", () => {
           name: "Oza Remera",
           location: "Remera",
           defaultSettlementMode: "OWNER_CUT",
+          settlementPeriod: "WEEKLY",
+          creditWashPolicy: "WORKER_RESPONSIBLE",
         }}
         isOwner
       />
@@ -103,10 +108,8 @@ describe("SettingsCarWashForm", () => {
     expect(location.value).toBe("Remera")
     expect(select.value).toBe("OWNER_CUT")
     expect(
-      screen.getByText(
-        "Worker collects from the customer and remits the owner's cut. Applies to all new washes for this car wash."
-      )
-    ).toBeTruthy()
+      (screen.getByLabelText("Settlement period") as HTMLSelectElement).value
+    ).toBe("WEEKLY")
   })
 
   it("toggles the receipt gross & worker payouts preference and syncs from props", async () => {
@@ -116,9 +119,7 @@ describe("SettingsCarWashForm", () => {
     const { rerender } = render(
       <SettingsCarWashForm
         carWash={{
-          name: "Oza Kigali",
-          location: "Kigali",
-          defaultSettlementMode: "PAY_AT_COUNTER",
+          ...baseCarWash,
           showReceiptGrossAndPayouts: true,
         }}
         isOwner
@@ -139,15 +140,15 @@ describe("SettingsCarWashForm", () => {
       name: "Oza Kigali",
       location: "Kigali",
       defaultSettlementMode: "PAY_AT_COUNTER",
+      settlementPeriod: "DAILY",
+      creditWashPolicy: "EXCLUDE_UNTIL_PAID",
       showReceiptGrossAndPayouts: false,
     })
 
     rerender(
       <SettingsCarWashForm
         carWash={{
-          name: "Oza Kigali",
-          location: "Kigali",
-          defaultSettlementMode: "PAY_AT_COUNTER",
+          ...baseCarWash,
           showReceiptGrossAndPayouts: false,
         }}
         isOwner
@@ -158,9 +159,7 @@ describe("SettingsCarWashForm", () => {
     rerender(
       <SettingsCarWashForm
         carWash={{
-          name: "Oza Kigali",
-          location: "Kigali",
-          defaultSettlementMode: "PAY_AT_COUNTER",
+          ...baseCarWash,
           showReceiptGrossAndPayouts: true,
         }}
         isOwner
